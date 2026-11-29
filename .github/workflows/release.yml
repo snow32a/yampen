@@ -59,7 +59,7 @@ jobs:
           mkdir build_out
           ./configure win32
           make
-          mv yampen-setup.exe build_out/yampen-$GITHUB_REF_NAME-windows-nsis-x86_64.exe
+          mv build/yampen-setup.exe build_out/yampen-$GITHUB_REF_NAME-windows-nsis-x86_64.exe
           cd build_out
           sha256sum yampen-$GITHUB_REF_NAME-windows-nsis-x86_64.exe > yampen-$GITHUB_REF_NAME-windows-nsis-x86_64.exe.sha256
       - uses: actions/upload-artifact@v4
