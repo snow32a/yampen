@@ -51,6 +51,9 @@ jobs:
             mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-cjson
             mingw-w64-ucrt-x86_64-nsis
+            mingw-w64-ucrt-x86_64-nghttp2
+            mingw-w64-ucrt-x86_64-nghttp3
+            mingw-w64-ucrt-x86_64-ngtcp2
       - name: Build
         run: |
           mkdir build_out
