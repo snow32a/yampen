@@ -40,7 +40,7 @@ build/yampen.exe: $(SRC) src/assets.c
 				secur32.dll|crypt32.dll|bcrypt.dll) \
 					continue ;; \
 			esac; \
-			src="$(MINGW_SYSROOT)/bin/$$dep"; \
+			src="$(MINGW_PREFIX)/bin/$$dep"; \
 			dst="$(BUILD_DIR)/$$dep"; \
 			if [ -f "$$src" ] && [ ! -f "$$dst" ]; then \
 				echo "  + $$dep"; \

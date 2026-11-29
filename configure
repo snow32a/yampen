@@ -76,17 +76,17 @@ EOF
 
     win32)
 
-        if [ -z "${MINGW_SYSROOT:-}" ]; then
-            MINGW_SYSROOT="/usr/x86_64-w64-mingw32"
+        if [ -z "${MINGW_PREFIX:-}" ]; then
+            MINGW_PREFIX="/usr/x86_64-w64-mingw32"
         fi
 
-        if [ ! -d "$MINGW_SYSROOT/include" ]; then
-            echo "configure: error: MinGW sysroot not found: $MINGW_SYSROOT" >&2
+        if [ ! -d "$MINGW_PREFIX/include" ]; then
+            echo "configure: error: MinGW sysroot not found: $MINGW_PREFIX" >&2
             exit 1
         fi
 
         cat >> config.mk <<EOF
-MINGW_SYSROOT := $MINGW_SYSROOT
+MINGW_PREFIX := $MINGW_PREFIX
 CC := gcc
 
 CPPFLAGS += -D_WIN32
@@ -95,39 +95,39 @@ CPPFLAGS += -D_WIN32
 CPPFLAGS += -DFORCE_ADWAITA_DARK -DDISABLE_CSD
 
 # GTK4
-CPPFLAGS += -I$MINGW_SYSROOT/include/gtk-4.0
+CPPFLAGS += -I$MINGW_PREFIX/include/gtk-4.0
 
 # GLib / GObject / GIO
-CPPFLAGS += -I$MINGW_SYSROOT/include/glib-2.0
-CPPFLAGS += -I$MINGW_SYSROOT/lib/glib-2.0/include
+CPPFLAGS += -I$MINGW_PREFIX/include/glib-2.0
+CPPFLAGS += -I$MINGW_PREFIX/lib/glib-2.0/include
 
 # Pango
-CPPFLAGS += -I$MINGW_SYSROOT/include/pango-1.0
+CPPFLAGS += -I$MINGW_PREFIX/include/pango-1.0
 
 # HarfBuzz
-CPPFLAGS += -I$MINGW_SYSROOT/include/harfbuzz
+CPPFLAGS += -I$MINGW_PREFIX/include/harfbuzz
 
 # GDK Pixbuf
-CPPFLAGS += -I$MINGW_SYSROOT/include/gdk-pixbuf-2.0
+CPPFLAGS += -I$MINGW_PREFIX/include/gdk-pixbuf-2.0
 
 # Cairo
-CPPFLAGS += -I$MINGW_SYSROOT/include/cairo
+CPPFLAGS += -I$MINGW_PREFIX/include/cairo
 
 # Graphene
-CPPFLAGS += -I$MINGW_SYSROOT/include/graphene-1.0
-CPPFLAGS += -I$MINGW_SYSROOT/lib/graphene-1.0/include
+CPPFLAGS += -I$MINGW_PREFIX/include/graphene-1.0
+CPPFLAGS += -I$MINGW_PREFIX/lib/graphene-1.0/include
 
 # librsvg
-CPPFLAGS += -I$MINGW_SYSROOT/include/librsvg-2.0
+CPPFLAGS += -I$MINGW_PREFIX/include/librsvg-2.0
 
 # libcurl
-CPPFLAGS += -I$MINGW_SYSROOT/include
+CPPFLAGS += -I$MINGW_PREFIX/include
 CPPFLAGS += -DCURL_STATICLIB
 
 # cJSON
-CPPFLAGS += -I$MINGW_SYSROOT/include
+CPPFLAGS += -I$MINGW_PREFIX/include
 
-LIBS += -L$MINGW_SYSROOT/lib
+LIBS += -L$MINGW_PREFIX/lib
 
 LIBS += -Wl,-Bstatic
 LIBS += -lcjson
