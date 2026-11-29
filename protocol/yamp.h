@@ -65,6 +65,7 @@ typedef struct {
 	char* banner;
 	char* description;
 	int type;
+	char* owner;
 } YampSpace;
 
 typedef struct YampMessage YampMessage;
@@ -169,6 +170,7 @@ int YAMPListBuddies(SSL* fd, void* callback);
 int YAMPSendFriendReq(SSL* fd, char* to, void* callback);
 int YAMPAcceptFriendReq(SSL* fd, char* user, void* callback);
 int YAMPDenyFriendReq(SSL* fd, char* user, void* callback);
+int YAMPSetStatus(SSL* fd, YampStatus* status, void* callback);
 int YAMPUpdateUserProfile(SSL* fd, YampUser* usr, void* callback);
 
 // conversations / DMs / group chats

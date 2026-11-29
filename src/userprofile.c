@@ -88,6 +88,7 @@ void BuildUserProfile(GtkWidget* parent, YampUser* usr) {
 	gtk_overlay_set_child(GTK_OVERLAY(overlay), base);
 
 	GtkWidget* pfp;
+	GtkWidget* pfp_statframe;
 	if (usr->pfp && strlen(usr->pfp)) {
 		pfp = gtk_image_new();
 		char* url = ProcessAttachmentURL(usr->pfp);
@@ -103,10 +104,11 @@ void BuildUserProfile(GtkWidget* parent, YampUser* usr) {
 		pfp = gtk_image_new_from_resource(pfppath);
 	}
 	gtk_image_set_pixel_size(GTK_IMAGE(pfp), 80);
+	pfp_statframe = WrapInStatusFrame(pfp, 80, StatusToColor(usr->status->status),4);
 	gtk_widget_add_css_class(pfp, "avatar");
 	gtk_widget_set_overflow(pfp, GTK_OVERFLOW_HIDDEN);
 	GtkWidget* pfpframe = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-	gtk_box_append(GTK_BOX(pfpframe), pfp);
+	gtk_box_append(GTK_BOX(pfpframe), pfp_statframe);
 	gtk_widget_add_css_class(pfpframe, "avatar-gap-frame");
 	gtk_widget_set_overflow(pfpframe, GTK_OVERFLOW_HIDDEN);
 	gtk_widget_set_halign(pfpframe, GTK_ALIGN_START);

@@ -224,7 +224,7 @@ static GtkWidget* BuildMemberRow(const YampUser* u) {
 
     const char* stat = (u->status && u->status->status) ? u->status->status
                                                         : "offline";
-    GtkWidget* frame = WrapInStatusFrame(pfp, 32, StatusToColor(stat));
+    GtkWidget* frame = WrapInStatusFrame(pfp, 32, StatusToColor(stat),2);
     g_object_set_data_full(G_OBJECT(frame), "user-id", g_strdup(u->id), g_free);
 
     char* label_txt = (curUserID && strcmp(u->id, curUserID) == 0)

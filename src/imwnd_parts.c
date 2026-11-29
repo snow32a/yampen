@@ -4,6 +4,7 @@ GtkWidget* ChannelSidebar;
 GtkWidget* dmsbutton;
 GtkWidget* GuildVBOX;
 GtkWidget* GuildList;
+GtkWidget* UserDetailsBox;
 GtkWidget* SelfPfp;
 GtkWidget* SelfPfpFrame;
 GtkWidget* chatscroll;

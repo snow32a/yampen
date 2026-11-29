@@ -4,8 +4,6 @@
 Will get implemented in unordered ways
 
 ### Spaces
-- [ ] Space icons and settings (P)
-- [ ] Space roles (P)
 - [ ] Custom emojis in spaces (P)
 - [ ] HTTP invites (S)
 
@@ -17,7 +15,6 @@ Will get implemented in unordered ways
 - [ ] Fix links and text selection (C)
 
 ### Presence and notifications
-- [ ] Setting status (C)
 - [ ] Ping sounds (C)
 
 ### Big features

@@ -162,8 +162,6 @@ YampSpace ParseSpaceObject(cJSON* raw) {
 	sp.icon = dup0(JsonStrOrNull(raw, "icon"));
 
 	cJSON* type = cJSON_GetObjectItem(raw, "type");
-	if (!type)
-		type = cJSON_GetObjectItem(raw, "space_type");
 	sp.type = cJSON_IsNumber(type) ? type->valueint : 0;
 
 	return sp;
@@ -1341,6 +1339,12 @@ int YAMPDeleteChannel(SSL* fd, char* channel, void* callback) {
 }
 
 
+int YAMPSetStatus(SSL* fd, YampStatus* status, void* callback) {
+	cJSON* body = cJSON_CreateObject();
+	cJSON_AddItemToObject(body, "status", CreateStatusJSON(status));
+	YAMPSendRequest(fd, "SetStatus", body, callback, NULL);
+	return 0;
+}
 int YAMPUpdateUserProfile(SSL* fd, YampUser* usr, void* callback) {
 	cJSON* data = cJSON_CreateObject();
 	cJSON_AddItemToObject(data, "profile", CreateUserJSON(usr));

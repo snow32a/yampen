@@ -412,7 +412,7 @@ int InsertConvIntoList(YampChannel* conv) {
 			gtk_widget_set_overflow(Pfp, GTK_OVERFLOW_HIDDEN);
 		}
 		char* statusClr = StatusToColor(usr->status->status);
-		GtkWidget* statusframe = WrapInStatusFrame(Pfp, 32, statusClr);
+		GtkWidget* statusframe = WrapInStatusFrame(Pfp, 32, statusClr,2);
 		g_object_set_data_full(G_OBJECT(statusframe), "user-id",
 							   g_strdup(usr->id), g_free);
 		g_object_set_data(G_OBJECT(LBRow), "id", heapusr->id);

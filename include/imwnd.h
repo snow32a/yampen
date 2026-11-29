@@ -21,7 +21,8 @@ void LoadAvatarAsync(GtkWidget* image, const char* url,
 char* AvatarCachePath(const char* url);
 void OnChannelSelected(GtkListBox* box, GtkListBoxRow* row,
 					   gpointer user_data);
-GtkWidget* WrapInStatusFrame(GtkWidget* img, int px, const char* hex);
+GtkWidget* WrapInStatusFrame(GtkWidget* img, int px, const char* hex, int border);
+GtkWidget* WrapInThickStatusFrame(GtkWidget* img, int px, const char* hex);
 const char* StatusToColor(const char* statusStr);
 GtkWidget* RecursiveFindWidgetByData(GtkWidget* parent, const char* key,
 											const char* val);

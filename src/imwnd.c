@@ -73,7 +73,7 @@ int ncached_friends = 0;
 
 void onYAMPDisconnected() { g_idle_add(onUIDisconnected, 0); }
 
-void SetStatusFrameColor(GtkWidget* frame, const char* hex) {
+void SetStatusFrameColor(GtkWidget* frame, const char* hex, int border) {
 	GtkCssProvider* p = g_object_get_data(G_OBJECT(frame), "status-provider");
 	if (!p) {
 		p = gtk_css_provider_new();
@@ -83,14 +83,14 @@ void SetStatusFrameColor(GtkWidget* frame, const char* hex) {
 		g_object_set_data_full(G_OBJECT(frame), "status-provider", p,
 							   g_object_unref);
 	}
-	char* css = g_strdup_printf(".pfp-frame { border: 2px solid #%s; "
-								"border-radius: 50%%; padding: 2px; }",
-								hex);
+	char* css = g_strdup_printf(".pfp-frame { border: %dpx solid #%s; "
+								"border-radius: 50%%; padding: %dpx; }",
+								border,hex,border);
 	gtk_css_provider_load_from_string(p, css);
 	g_free(css);
 }
 
-GtkWidget* WrapInStatusFrame(GtkWidget* img, int px, const char* hex) {
+GtkWidget* WrapInStatusFrame(GtkWidget* img, int px, const char* hex, int border) {
 	gtk_image_set_pixel_size(GTK_IMAGE(img), px);
 	gtk_widget_set_size_request(img, px, px);
 	gtk_widget_set_halign(img, GTK_ALIGN_CENTER);
@@ -104,10 +104,9 @@ GtkWidget* WrapInStatusFrame(GtkWidget* img, int px, const char* hex) {
 	gtk_widget_set_overflow(frame, GTK_OVERFLOW_HIDDEN);
 	gtk_box_append(GTK_BOX(frame), img);
 
-	SetStatusFrameColor(frame, hex);
+	SetStatusFrameColor(frame, hex,border);
 	return frame;
 }
-
 void OnGCTitleGesture(GtkGestureClick* gesture, int n_press, double x, double y,
 					  gpointer user_data) {
 	SpawnGCEdit(GTK_WINDOW(main_window), (char*)user_data);
@@ -429,19 +428,37 @@ typedef struct {
 	char* id;
 	YampStatus* stat;
 } StatusUpdatePayload;
-
+typedef struct {
+	char* display_name;
+	char* name;
+	char* color;
+} KnownStatusEntry;
+KnownStatusEntry KnownStatuses[] = {
+	{"Offline", "offline", "808080"},	 {"Online", "online", "108020"},
+	{"Do not Disturb", "dnd", "E04040"}, {"Developing", "developing", "00FFFF"},
+	{"Drawing", "drawing", "E040A0"},	 {"Gaming", "gaming", "FF8000"}};
+int nKnownStatuses = sizeof(KnownStatuses) / sizeof(KnownStatuses[0]);
 const char* StatusToColor(const char* statusStr) {
-	if (strcmp(statusStr, "online") == 0)
-		return "108020";
-	if (strcmp(statusStr, "dnd") == 0)
-		return "801020";
-	if (strcmp(statusStr, "developing") == 0)
-		return "00FFFF";
-	if (strcmp(statusStr, "drawing") == 0)
-		return "0080FF";
-	if (strcmp(statusStr, "gaming") == 0)
-		return "FF8000";
-	return "808080";
+	if(!statusStr){
+		return KnownStatuses[0].color; // Offline is 0
+	}
+	for (int i = 0; i < nKnownStatuses; i++) {
+		if (strcmp(statusStr, KnownStatuses[i].name) == 0) {
+			return KnownStatuses[i].color;
+		}
+	}
+	return KnownStatuses[0].color; // Offline is 0
+}
+const char* GetStatusDisplayName(const char* statusStr) {
+	if(!statusStr){
+		return KnownStatuses[0].display_name; // Offline is 0
+	}
+	for (int i = 0; i < nKnownStatuses; i++) {
+		if (strcmp(statusStr, KnownStatuses[i].name) == 0) {
+			return KnownStatuses[i].display_name;
+		}
+	}
+	return "Unknown";
 }
 
 void UpdateFrameInList(GtkWidget* listbox, const char* id, const char* color,
@@ -454,7 +471,7 @@ void UpdateFrameInList(GtkWidget* listbox, const char* id, const char* color,
 			continue;
 		const char* rid = g_object_get_data(G_OBJECT(frame), "user-id");
 		if (rid && strcmp(rid, id) == 0) {
-			SetStatusFrameColor(frame, color);
+			SetStatusFrameColor(frame, color,2);
 			return;
 		}
 	}
@@ -478,7 +495,7 @@ gboolean MainThreadStatusCB(gpointer data) {
 	if (MembersListShown && memberlist)
 		UpdateFrameInList(memberlist, p->id, color, TRUE);
 	if (curUserID && strcmp(p->id, curUserID) == 0)
-		SetStatusFrameColor(SelfPfpFrame, color);
+		SetStatusFrameColor(SelfPfpFrame, color,2);
 
 	free(p->id);
 	FreeStatusObject(p->stat);
@@ -492,7 +509,79 @@ void onYAMPStatusUpdate(char* id, YampStatus* stat) {
 	payload->stat = DupStatusObject(stat);
 	g_idle_add(MainThreadStatusCB, payload);
 }
-void UserDetailsBoxOnClick(gpointer none) { SpawnSettings(); }
+void UserDetailsBoxOnStatusSelector(GtkWidget* button, GtkWidget* stack) {
+	gtk_stack_set_visible_child_name(GTK_STACK(stack), "status");
+}
+void UserDetailsBoxOnStatusPageBack(GtkWidget* button, GtkWidget* stack) {
+	gtk_stack_set_visible_child_name(GTK_STACK(stack), "main");
+}
+void OnStatusListRowSelected(GtkListBox* lbox, GtkListBoxRow* row, GtkWidget* stack){
+	gtk_stack_set_visible_child_name(GTK_STACK(stack), "main");
+	char* status = g_object_get_data(G_OBJECT(row), "status");
+	YampStatus* stat = GetUserObject(curUserID)->status;
+	free(stat->status);
+	stat->status = strdup(status);
+	YAMPSetStatus(mainsock, stat, NULL);
+}
+void UserDetailsBoxOnClick(gpointer none) {
+	GtkWidget* popover = gtk_popover_new();
+	GtkWidget* mainstack = gtk_stack_new();
+	gtk_stack_set_transition_type(GTK_STACK(mainstack),
+								  GTK_STACK_TRANSITION_TYPE_SLIDE_LEFT_RIGHT);
+	gtk_popover_set_child(GTK_POPOVER(popover), mainstack);
+
+	GtkWidget* mainvbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+	gtk_stack_add_named(GTK_STACK(mainstack), mainvbox, "main");
+	gtk_widget_set_size_request(mainvbox, 280, 460);
+	GtkWidget* profile_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
+	gtk_widget_set_hexpand(profile_box, 1);
+	BuildUserProfile(profile_box, GetUserObject(curUserID));
+	gtk_box_append(GTK_BOX(mainvbox), profile_box);
+	gtk_widget_set_parent(popover, UserDetailsBox);
+	gtk_popover_set_position(GTK_POPOVER(popover), GTK_POS_TOP);
+
+	GtkWidget* status_btn = gtk_button_new();
+	g_signal_connect(status_btn, "clicked",
+					 G_CALLBACK(UserDetailsBoxOnStatusSelector), mainstack);
+	gtk_widget_set_hexpand(status_btn, 1);
+	GtkWidget* status_btn_content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
+	GtkWidget* status_lbl =
+		gtk_label_new(GetStatusDisplayName(GetUserObject(curUserID)->status->status));
+	gtk_widget_set_hexpand(status_lbl, 1);
+	gtk_box_append(GTK_BOX(status_btn_content), status_lbl);
+	GtkWidget* status_btn_chevron = gtk_label_new("›");
+	gtk_box_append(GTK_BOX(status_btn_content), status_btn_chevron);
+	gtk_button_set_child(GTK_BUTTON(status_btn), status_btn_content);
+	gtk_box_append(GTK_BOX(mainvbox), status_btn);
+
+	GtkWidget* uid_btn = gtk_button_new_with_label("Copy User ID");
+	gtk_widget_set_hexpand(uid_btn, 1);
+	gtk_box_append(GTK_BOX(mainvbox), uid_btn);
+
+
+	GtkWidget* status_mainvbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+	GtkWidget* cancel_btn = gtk_button_new_with_label("‹");
+	g_signal_connect(cancel_btn, "clicked",
+					 G_CALLBACK(UserDetailsBoxOnStatusPageBack), mainstack);
+	gtk_widget_add_css_class(cancel_btn, "flat");
+	gtk_widget_set_halign(cancel_btn, GTK_ALIGN_START);
+	gtk_box_append(GTK_BOX(status_mainvbox), cancel_btn);
+	gtk_stack_add_named(GTK_STACK(mainstack), status_mainvbox, "status");
+	GtkWidget* status_listbox = gtk_list_box_new();
+	g_signal_connect(status_listbox,"row-selected",G_CALLBACK(OnStatusListRowSelected),mainstack);
+	for(int i = 0; i<nKnownStatuses; i++){
+		GtkWidget* status_listrow = gtk_list_box_row_new();
+		g_object_set_data(G_OBJECT(status_listrow),"status",KnownStatuses[i].name);
+		GtkWidget* name = gtk_label_new(KnownStatuses[i].display_name);
+		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(status_listrow), name);
+		gtk_list_box_append(GTK_LIST_BOX(status_listbox), status_listrow);
+	}
+	gtk_widget_set_hexpand(status_listbox, 1);
+
+	gtk_stack_set_visible_child_name(GTK_STACK(mainstack), "main");
+	gtk_popover_popup(GTK_POPOVER(popover));
+	gtk_box_append(GTK_BOX(status_mainvbox), status_listbox);
+}
 
 void DMsListTopPagesCB(GtkListBox* lb, GtkListBoxRow* lbr, void* data) {
 	gtk_list_box_unselect_all(GTK_LIST_BOX(dmlist));
@@ -1700,11 +1789,11 @@ void StartMainIMWindow(const YampLoginData* dat) {
 		SelfPfp = gtk_image_new_from_resource(pfppath);
 	}
 	gtk_widget_add_css_class(SelfPfp, "avatar");
-	SelfPfpFrame = WrapInStatusFrame(SelfPfp, 36, "108020");
+	SelfPfpFrame = WrapInStatusFrame(SelfPfp, 36, StatusToColor(dat->usr->status->status),2);
 
 	GtkWidget* UserDetailsArea = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 	gtk_widget_set_size_request(UserDetailsArea, 0, 50);
-	GtkWidget* UserDetailsBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
+	UserDetailsBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
 	gtk_widget_set_hexpand(UserDetailsBox, 1);
 	gtk_widget_set_valign(SelfPfpFrame, GTK_ALIGN_CENTER);
 	gtk_box_append(GTK_BOX(UserDetailsBox), SelfPfpFrame);
