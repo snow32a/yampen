@@ -5,10 +5,8 @@ on:
     tags: ['v*']
 
 jobs:
-  release:
+  linux:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Install deps
@@ -21,18 +19,61 @@ jobs:
           mkdir build_out
           ./configure linux
           make
-          tar -czf yampen-$GITHUB_REF_NAME-linux-x86_64.tar.gz -C build .
-          mv yampen-$GITHUB_REF_NAME-linux-x86_64.tar.gz build_out/
+          tar -czf build_out/yampen-$GITHUB_REF_NAME-linux-x86_64.tar.gz -C build .
           cd build_out
           sha256sum yampen-$GITHUB_REF_NAME-linux-x86_64.tar.gz > yampen-$GITHUB_REF_NAME-linux-x86_64.tar.gz.sha256
           echo "$GITHUB_REF_NAME" > version.txt
           cp ../packaging/arch-bin/PKGBUILD ./
           sed -i "s/^pkgver=.*/pkgver=${GITHUB_REF_NAME#v}/" PKGBUILD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: build_out/*
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            make
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-gtk4
+            mingw-w64-x86_64-librsvg
+            mingw-w64-x86_64-curl-winssl
+            mingw-w64-x86_64-openssl
+            mingw-w64-x86_64-cjson
+            mingw-w64-x86_64-nsis
+      - name: Build
+        run: |
+          mkdir build_out
           ./configure win32
+          make
+          mv yampen-setup.exe build_out/yampen-$GITHUB_REF_NAME-windows-nsis-x86_64.exe
+          cd build_out
+          sha256sum yampen-$GITHUB_REF_NAME-windows-nsis-x86_64.exe > yampen-$GITHUB_REF_NAME-windows-nsis-x86_64.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: build_out/*
+
+  release:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: build_out
+          merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          files: |
-            build_out/yampen-${{ github.ref_name }}-linux-x86_64.tar.gz
-            build_out/yampen-${{ github.ref_name }}-linux-x86_64.tar.gz.sha256
-            build_out/PKGBUILD
-            build_out/version.txt
+          files: build_out/*
