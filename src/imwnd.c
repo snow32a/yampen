@@ -33,6 +33,7 @@
 #include <channeltree.h>
 #include <memberslist.h>
 #include <userprofile.h>
+#include <chat_msg_object.h>
 
 char* dup0(const char* s) { return s ? strdup(s) : NULL; }
 
@@ -85,12 +86,13 @@ void SetStatusFrameColor(GtkWidget* frame, const char* hex, int border) {
 	}
 	char* css = g_strdup_printf(".pfp-frame { border: %dpx solid #%s; "
 								"border-radius: 50%%; padding: %dpx; }",
-								border,hex,border);
+								border, hex, border);
 	gtk_css_provider_load_from_string(p, css);
 	g_free(css);
 }
 
-GtkWidget* WrapInStatusFrame(GtkWidget* img, int px, const char* hex, int border) {
+GtkWidget* WrapInStatusFrame(GtkWidget* img, int px, const char* hex,
+							 int border) {
 	gtk_image_set_pixel_size(GTK_IMAGE(img), px);
 	gtk_widget_set_size_request(img, px, px);
 	gtk_widget_set_halign(img, GTK_ALIGN_CENTER);
@@ -104,7 +106,7 @@ GtkWidget* WrapInStatusFrame(GtkWidget* img, int px, const char* hex, int border
 	gtk_widget_set_overflow(frame, GTK_OVERFLOW_HIDDEN);
 	gtk_box_append(GTK_BOX(frame), img);
 
-	SetStatusFrameColor(frame, hex,border);
+	SetStatusFrameColor(frame, hex, border);
 	return frame;
 }
 void OnGCTitleGesture(GtkGestureClick* gesture, int n_press, double x, double y,
@@ -439,7 +441,7 @@ KnownStatusEntry KnownStatuses[] = {
 	{"Drawing", "drawing", "E040A0"},	 {"Gaming", "gaming", "FF8000"}};
 int nKnownStatuses = sizeof(KnownStatuses) / sizeof(KnownStatuses[0]);
 const char* StatusToColor(const char* statusStr) {
-	if(!statusStr){
+	if (!statusStr) {
 		return KnownStatuses[0].color; // Offline is 0
 	}
 	for (int i = 0; i < nKnownStatuses; i++) {
@@ -450,7 +452,7 @@ const char* StatusToColor(const char* statusStr) {
 	return KnownStatuses[0].color; // Offline is 0
 }
 const char* GetStatusDisplayName(const char* statusStr) {
-	if(!statusStr){
+	if (!statusStr) {
 		return KnownStatuses[0].display_name; // Offline is 0
 	}
 	for (int i = 0; i < nKnownStatuses; i++) {
@@ -471,7 +473,7 @@ void UpdateFrameInList(GtkWidget* listbox, const char* id, const char* color,
 			continue;
 		const char* rid = g_object_get_data(G_OBJECT(frame), "user-id");
 		if (rid && strcmp(rid, id) == 0) {
-			SetStatusFrameColor(frame, color,2);
+			SetStatusFrameColor(frame, color, 2);
 			return;
 		}
 	}
@@ -495,7 +497,7 @@ gboolean MainThreadStatusCB(gpointer data) {
 	if (MembersListShown && memberlist)
 		UpdateFrameInList(memberlist, p->id, color, TRUE);
 	if (curUserID && strcmp(p->id, curUserID) == 0)
-		SetStatusFrameColor(SelfPfpFrame, color,2);
+		SetStatusFrameColor(SelfPfpFrame, color, 2);
 
 	free(p->id);
 	FreeStatusObject(p->stat);
@@ -515,13 +517,18 @@ void UserDetailsBoxOnStatusSelector(GtkWidget* button, GtkWidget* stack) {
 void UserDetailsBoxOnStatusPageBack(GtkWidget* button, GtkWidget* stack) {
 	gtk_stack_set_visible_child_name(GTK_STACK(stack), "main");
 }
-void OnStatusListRowSelected(GtkListBox* lbox, GtkListBoxRow* row, GtkWidget* stack){
+void OnStatusListRowSelected(GtkListBox* lbox, GtkListBoxRow* row,
+							 GtkWidget* stack) {
 	gtk_stack_set_visible_child_name(GTK_STACK(stack), "main");
 	char* status = g_object_get_data(G_OBJECT(row), "status");
 	YampStatus* stat = GetUserObject(curUserID)->status;
 	free(stat->status);
 	stat->status = strdup(status);
 	YAMPSetStatus(mainsock, stat, NULL);
+}
+void OnCopyOwnUIDClicked(GtkButton* btn, gpointer data) {
+	GdkClipboard* clip = gtk_widget_get_clipboard(GTK_WIDGET(btn));
+	gdk_clipboard_set_text(clip, curUserID);
 }
 void UserDetailsBoxOnClick(gpointer none) {
 	GtkWidget* popover = gtk_popover_new();
@@ -545,8 +552,8 @@ void UserDetailsBoxOnClick(gpointer none) {
 					 G_CALLBACK(UserDetailsBoxOnStatusSelector), mainstack);
 	gtk_widget_set_hexpand(status_btn, 1);
 	GtkWidget* status_btn_content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
-	GtkWidget* status_lbl =
-		gtk_label_new(GetStatusDisplayName(GetUserObject(curUserID)->status->status));
+	GtkWidget* status_lbl = gtk_label_new(
+		GetStatusDisplayName(GetUserObject(curUserID)->status->status));
 	gtk_widget_set_hexpand(status_lbl, 1);
 	gtk_box_append(GTK_BOX(status_btn_content), status_lbl);
 	GtkWidget* status_btn_chevron = gtk_label_new("›");
@@ -555,6 +562,7 @@ void UserDetailsBoxOnClick(gpointer none) {
 	gtk_box_append(GTK_BOX(mainvbox), status_btn);
 
 	GtkWidget* uid_btn = gtk_button_new_with_label("Copy User ID");
+	g_signal_connect(uid_btn, "clicked", G_CALLBACK(OnCopyOwnUIDClicked), NULL);
 	gtk_widget_set_hexpand(uid_btn, 1);
 	gtk_box_append(GTK_BOX(mainvbox), uid_btn);
 
@@ -568,10 +576,12 @@ void UserDetailsBoxOnClick(gpointer none) {
 	gtk_box_append(GTK_BOX(status_mainvbox), cancel_btn);
 	gtk_stack_add_named(GTK_STACK(mainstack), status_mainvbox, "status");
 	GtkWidget* status_listbox = gtk_list_box_new();
-	g_signal_connect(status_listbox,"row-selected",G_CALLBACK(OnStatusListRowSelected),mainstack);
-	for(int i = 0; i<nKnownStatuses; i++){
+	g_signal_connect(status_listbox, "row-selected",
+					 G_CALLBACK(OnStatusListRowSelected), mainstack);
+	for (int i = 0; i < nKnownStatuses; i++) {
 		GtkWidget* status_listrow = gtk_list_box_row_new();
-		g_object_set_data(G_OBJECT(status_listrow),"status",KnownStatuses[i].name);
+		g_object_set_data(G_OBJECT(status_listrow), "status",
+						  KnownStatuses[i].name);
 		GtkWidget* name = gtk_label_new(KnownStatuses[i].display_name);
 		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(status_listrow), name);
 		gtk_list_box_append(GTK_LIST_BOX(status_listbox), status_listrow);
@@ -792,26 +802,6 @@ void onYAMPFriendRequestReceived(YampUser* usr) {
 void onYAMPFriendReqSent(int success) {}
 void onYAMPFriendReqResolved(char* username, int success) {}
 
-static gboolean scroll_tick(GtkWidget* w, GdkFrameClock* fc, gpointer data) {
-	GtkAdjustment* adj =
-		gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(chatscroll));
-	double target =
-		gtk_adjustment_get_upper(adj) - gtk_adjustment_get_page_size(adj);
-	gtk_adjustment_set_value(adj, target);
-
-	static double last_upper = -1;
-	double upper = gtk_adjustment_get_upper(adj);
-	if (upper != last_upper) {
-		last_upper = upper;
-		return G_SOURCE_CONTINUE;
-	}
-	last_upper = -1;
-	return G_SOURCE_REMOVE;
-}
-
-void ScrollChatToBottom(void) {
-	gtk_widget_add_tick_callback(chatscroll, scroll_tick, NULL, NULL);
-}
 void onYAMPFileUploaded(char* filename, int success) {
 	// printf("Uploaded file: %s, Success: %d\n",filename,success);
 }
@@ -943,10 +933,8 @@ void TypingRefreshLabel(void) {
 	int n = typing_users ? typing_users->len : 0;
 	if (n == 0) {
 		gtk_label_set_text(GTK_LABEL(typingindicator), "");
-		gtk_widget_set_visible(typingindicator, 0);
 		return;
 	}
-	gtk_widget_set_visible(typingindicator, 1);
 	char* s;
 	if (n == 1) {
 		TypingEntry* a = g_ptr_array_index(typing_users, 0);
@@ -1207,18 +1195,10 @@ static gboolean receive_im_main_thread(gpointer user_data) {
 		}
 
 		TypingRemove(usr->id);
-
-		if (payload->nonce != -1) {
-			GtkWidget* silhouette = GetMessageSilhouettes(payload->nonce);
-			if (silhouette) {
-				GtkWidget* row =
-					gtk_widget_get_ancestor(silhouette, GTK_TYPE_LIST_BOX_ROW);
-				if (row && gtk_widget_get_parent(row) == chatarea)
-					gtk_list_box_remove(GTK_LIST_BOX(chatarea), row);
-			}
-		}
-		PushUIMessage(chatscroll, chatarea, payload->msg, 0);
-		ScrollChatToBottom();
+		if (payload->nonce == -1 ||
+			!ChatView_ResolveSilhouette(payload->nonce, payload->msg))
+			PushUIMessage(chatscroll, chatarea, payload->msg, 0,
+						  payload->nonce);
 	} else {
 		GtkWidget* notifcontent = gtk_label_new(payload->msg->content);
 		CreateClientNotification(notifoverlay, "New Message", notifcontent);
@@ -1240,7 +1220,7 @@ typedef struct {
 	int hasmore;
 } HistoryLoadPayload;
 gboolean HistoryLoadedMainThread(HistoryLoadPayload* payload) {
-	gtk_list_box_remove_all(GTK_LIST_BOX(chatarea));
+	g_list_store_remove_all(chat_store);
 	if (!payload->hasmore) {
 		PushChannelBanner(chatarea, currentChannel);
 	}
@@ -1249,7 +1229,7 @@ gboolean HistoryLoadedMainThread(HistoryLoadPayload* payload) {
 		if (!usr) {
 			return G_SOURCE_REMOVE;
 		}
-		PushUIMessage(chatscroll, chatarea, payload->msgs[i], 0);
+		PushUIMessage(chatscroll, chatarea, payload->msgs[i], 0, -1);
 	}
 	ScrollChatToBottom();
 	for (int i = 0; i < payload->nmsgs; i++)
@@ -1284,7 +1264,6 @@ gboolean MessageDeleted_MainThread(
 	char* message_id) { // well i just casted the func below rather than passing
 						// a GPointer in the arguments
 	DeleteUIMessage(chatscroll, chatarea, message_id);
-	ScrollChatToBottom();
 	free(message_id);
 	return G_SOURCE_REMOVE;
 }
@@ -1295,27 +1274,18 @@ typedef struct {
 	YampUser* user;
 	char* channel_id;
 } MainThreadCJLPayload;
+
 gboolean ChannelJoined_MainThread(MainThreadCJLPayload* payload) {
 	if (payload->channel_id && payload->user && currentChannel &&
 		strcmp(currentChannel->id, payload->channel_id) == 0) {
 		const char* name = payload->user->displayname
 							   ? payload->user->displayname
 							   : payload->user->username;
-		GtkWidget* row = gtk_list_box_row_new();
 		char* safe_name = g_markup_escape_text(name ? name : "?", -1);
 		char* markup = g_strdup_printf("<span foreground=\"#2ecc71\">➜</span> "
 									   "<b>%s</b> joined this channel",
 									   safe_name);
-		GtkWidget* label = gtk_label_new(NULL);
-		gtk_label_set_markup(GTK_LABEL(label), markup);
-		gtk_label_set_xalign(GTK_LABEL(label), 0.0);
-		gtk_label_set_wrap(GTK_LABEL(label), TRUE);
-		gtk_widget_set_margin_start(label, 6);
-		gtk_widget_set_margin_end(label, 6);
-		gtk_widget_set_margin_top(label, 2);
-		gtk_widget_set_margin_bottom(label, 2);
-		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
-		gtk_list_box_append(GTK_LIST_BOX(chatarea), row);
+		PushUISystemRow(markup);
 		g_free(markup);
 		g_free(safe_name);
 	}
@@ -1331,21 +1301,11 @@ gboolean ChannelLeft_MainThread(MainThreadCJLPayload* payload) {
 		const char* name = payload->user->displayname
 							   ? payload->user->displayname
 							   : payload->user->username;
-		GtkWidget* row = gtk_list_box_row_new();
 		char* safe_name = g_markup_escape_text(name ? name : "?", -1);
 		char* markup = g_strdup_printf(
 			"<span foreground=\"#cc2e71\">⬅</span> <b>%s</b> left this channel",
 			safe_name);
-		GtkWidget* label = gtk_label_new(NULL);
-		gtk_label_set_markup(GTK_LABEL(label), markup);
-		gtk_label_set_xalign(GTK_LABEL(label), 0.0);
-		gtk_label_set_wrap(GTK_LABEL(label), TRUE);
-		gtk_widget_set_margin_start(label, 6);
-		gtk_widget_set_margin_end(label, 6);
-		gtk_widget_set_margin_top(label, 2);
-		gtk_widget_set_margin_bottom(label, 2);
-		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
-		gtk_list_box_append(GTK_LIST_BOX(chatarea), row);
+		PushUISystemRow(markup);
 		g_free(markup);
 		g_free(safe_name);
 	}
@@ -1578,7 +1538,6 @@ static YampEventListener yamp_listener = {
 
 void StartMainIMWindow(const YampLoginData* dat) {
 	YAMPRegisterEventListener(&yamp_listener);
-	InitMsgMenus();
 	YampUser* heapusr = DupUserObject(dat->usr);
 
 	strcpy(heapusr->id, dat->usr->id);
@@ -1615,7 +1574,7 @@ void StartMainIMWindow(const YampLoginData* dat) {
 	GtkWidget* chatpanehbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 	GtkWidget* friendspane = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 	SetupFriendsPane(friendspane);
-	GtkWidget* chatvbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
+	GtkWidget* chatvbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 	suvbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
 	gtk_widget_set_hexpand(suvbox, 0);
 	BuildUserProfile(suvbox, dat->usr);
@@ -1703,33 +1662,69 @@ void StartMainIMWindow(const YampLoginData* dat) {
 	gtk_widget_set_valign(chattitle, GTK_ALIGN_START);
 	gtk_size_group_add_widget(topbar_group, chattitle);
 	gtk_box_append(GTK_BOX(chatvbox), chattitle);
+	GtkWidget* chatoverlay = gtk_overlay_new();
+	gtk_widget_set_hexpand(chatoverlay, 1);
+	gtk_widget_set_vexpand(chatoverlay, 1);
 	chatscroll = gtk_scrolled_window_new();
+
 	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(chatscroll),
 								   GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+	GtkAdjustment* adj =
+		gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(chatscroll));
 
 	gtk_widget_set_hexpand(chatscroll, TRUE);
 	gtk_widget_set_vexpand(chatscroll, TRUE);
-	chatarea = gtk_list_box_new();
-	gtk_list_box_set_selection_mode(GTK_LIST_BOX(chatarea), GTK_SELECTION_NONE);
+
+
+	GtkListItemFactory* fac = gtk_signal_list_item_factory_new();
+	g_signal_connect(fac, "setup", G_CALLBACK(ChatView_Setup), NULL);
+	g_signal_connect(fac, "bind", G_CALLBACK(ChatView_Bind), NULL);
+	chat_store = g_list_store_new(YAMPEN_TYPE_CHAT_MSG_OBJECT);
+	g_signal_connect(chat_store, "items-changed",
+					 G_CALLBACK(OnChatStoreChanged), NULL);
+	GtkNoSelection* sel = gtk_no_selection_new(G_LIST_MODEL(chat_store));
+	chatarea = gtk_list_view_new(GTK_SELECTION_MODEL(sel), fac);
+	gtk_widget_add_css_class(chatarea, "chat_area");
 	gtk_widget_set_hexpand(chatarea, TRUE);
 	gtk_widget_set_vexpand(chatarea, TRUE);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(chatscroll), chatarea);
-	gtk_box_append(GTK_BOX(chatvbox), chatscroll);
-	GtkWidget* inputhbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+
+	GdkFrameClock* fc = gtk_widget_get_frame_clock(chatarea);
+	g_signal_connect_after(fc, "layout", G_CALLBACK(OnClockLayout), NULL);
+
+	gtk_overlay_add_overlay(GTK_OVERLAY(chatoverlay), chatscroll);
+	gtk_box_append(GTK_BOX(chatvbox), chatoverlay);
+
+	// making this an overlay and reserving space for it at the end of the
+	// chatarea this is required for the Discord-style transparent overlay which
+	// also seems to take space when you are at the end of the chat
 	typingindicator = gtk_label_new(NULL);
-	gtk_widget_set_visible(typingindicator, 0);
+	gtk_widget_add_css_class(typingindicator, "typing_indicator");
+	gtk_widget_set_halign(typingindicator, GTK_ALIGN_FILL);
+	gtk_widget_set_valign(typingindicator, GTK_ALIGN_END);
+	gtk_overlay_add_overlay(GTK_OVERLAY(chatoverlay), typingindicator);
+
 	replyindicator = gtk_label_new(NULL);
+	gtk_widget_set_margin_top(replyindicator, 5);
+	gtk_label_set_yalign(GTK_LABEL(replyindicator), 0.5f);
+	gtk_label_set_xalign(GTK_LABEL(replyindicator), 0.5f);
 	gtk_widget_set_visible(replyindicator, 0);
+	gtk_box_append(GTK_BOX(chatvbox), replyindicator);
+
+
 	AttachementsBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
 	gtk_widget_set_visible(AttachementsBox, 0);
-	gtk_box_append(GTK_BOX(chatvbox), typingindicator);
-	gtk_box_append(GTK_BOX(chatvbox), replyindicator);
 	gtk_box_append(GTK_BOX(chatvbox), AttachementsBox);
+
+
+
+	GtkWidget* inputhbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
 	gtk_box_append(GTK_BOX(chatvbox), inputhbox);
 
 	GtkWidget* frame_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
 	gtk_widget_add_css_class(frame_box, "message-entry-frame");
 	gtk_widget_set_margin_start(frame_box, 8);
+	gtk_widget_set_margin_top(frame_box, 8);
 	gtk_widget_set_margin_end(frame_box, 8);
 	gtk_widget_set_margin_bottom(frame_box, 8);
 
@@ -1789,7 +1784,8 @@ void StartMainIMWindow(const YampLoginData* dat) {
 		SelfPfp = gtk_image_new_from_resource(pfppath);
 	}
 	gtk_widget_add_css_class(SelfPfp, "avatar");
-	SelfPfpFrame = WrapInStatusFrame(SelfPfp, 36, StatusToColor(dat->usr->status->status),2);
+	SelfPfpFrame = WrapInStatusFrame(
+		SelfPfp, 36, StatusToColor(dat->usr->status->status), 2);
 
 	GtkWidget* UserDetailsArea = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 	gtk_widget_set_size_request(UserDetailsArea, 0, 50);

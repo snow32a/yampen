@@ -153,28 +153,10 @@ char* GetPfpPath(char* id) {
 }
 static int nextmsgid = 0;
 
-int RegisterMessageSilhouette(GtkWidget *msgrow) {
+int RegisterMessageSilhouette() {
     MessageSilhouette *silhouette = malloc(sizeof(*silhouette));
 
     silhouette->index = nextmsgid++;
-    silhouette->msgrow = msgrow;
-
-    g_hash_table_insert(
-        MessageSilhouettes,
-        GINT_TO_POINTER(silhouette->index),
-        silhouette
-    );
 
     return silhouette->index;
-}
-GtkWidget *GetMessageSilhouettes(int index) {
-    MessageSilhouette *silhouette = g_hash_table_lookup(
-        MessageSilhouettes,
-        GINT_TO_POINTER(index)
-    );
-
-    if (!silhouette)
-        return NULL;
-
-    return silhouette->msgrow;
 }

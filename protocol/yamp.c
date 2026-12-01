@@ -31,8 +31,8 @@ typedef void (*YampLoginResultCb)(char* token, int success);
 typedef void (*YampRegisterResultCb)(char* token, int success);
 typedef void (*YampAuthCb)(YampLoginData* payload);
 typedef void (*YampChannelsFetchedCb)(YampChannel** channels, int n);
-typedef void (*YampMessageHistoryCb)(YampMessage** msgs, int nmsgs,
-									 int hasmore, int error);
+typedef void (*YampMessageHistoryCb)(YampMessage** msgs, int nmsgs, int hasmore,
+									 int error);
 typedef void (*YampFriendReqSentCb)(int success);
 typedef void (*YampFriendReqResolvedCb)(char* username, int success);
 typedef void (*YampFileUploaded)(char* filename, int success, void* userdata);
@@ -46,6 +46,12 @@ typedef struct {
 	void* userdata;
 } UploadFilePayload;
 
+typedef struct {
+	UploadFilePayload* payload;
+	YampFileUploaded done;
+	char* url;
+} UploadJob;
+
 typedef struct CallbackStackEntry {
 	void(*callback);
 	int reqid;
@@ -55,6 +61,22 @@ typedef struct CallbackStackEntry {
 	void* data;
 } CallbackStackEntry;
 
+static pthread_mutex_t CallbackLock = PTHREAD_MUTEX_INITIALIZER;
+static int last_reqid = 0;
+
+typedef struct SendItem {
+	SSL* fd;
+	int reqid;
+	unsigned char* buf; // Fully framed complete payload to send
+	uint32_t total;
+	struct SendItem* next;
+} SendItem;
+
+static SendItem *SendHead = NULL, *SendTail = NULL;
+static pthread_mutex_t SendLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t SendCond = PTHREAD_COND_INITIALIZER;
+static pthread_once_t SendOnce = PTHREAD_ONCE_INIT;
+
 
 CallbackStackEntry* CallbackStack = NULL;
 YampEventListener* EventListeners = NULL;
@@ -63,8 +85,6 @@ YampEventListener* EventListeners = NULL;
 
 #define container_of(ptr, type, member)                                        \
 	((type*)((char*)(ptr) - offsetof(type, member)))
-
-int last_reqid = 0;
 
 static char* dup0(const char* s) { return s ? strdup(s) : NULL; }
 static void CopyID(char* dst, size_t cap, const char* src) {
@@ -408,9 +428,9 @@ YampChannel* DupChannelObject(const YampChannel* s) {
 	return c;
 }
 YampChannel** DupChannelArray(YampChannel** arr, int narr) {
-	YampChannel** c = malloc(sizeof(YampChannel*)*narr);
-	for(int i = 0; i<narr; i++){
-		c[i]=DupChannelObject(arr[i]);
+	YampChannel** c = malloc(sizeof(YampChannel*) * narr);
+	for (int i = 0; i < narr; i++) {
+		c[i] = DupChannelObject(arr[i]);
 	}
 	return c;
 }
@@ -434,8 +454,8 @@ void FreeChannelObject(YampChannel* ch) {
 	free(ch->children);
 	free(ch);
 }
-void FreeChannelArray(YampChannel** ch, int n){
-	for(int i = 0; i<n; i++){
+void FreeChannelArray(YampChannel** ch, int n) {
+	for (int i = 0; i < n; i++) {
 		FreeChannelObject(ch[i]);
 	}
 }
@@ -464,7 +484,7 @@ void FreeMessageObject(YampMessage* msg) {
 	free(msg);
 }
 void FreeMessageArray(YampMessage** msg, int n) {
-	for(int i = 0; i<n; i++){
+	for (int i = 0; i < n; i++) {
 		FreeMessageObject(msg[i]);
 	}
 }
@@ -581,10 +601,10 @@ YampMessage* DupMessageObject(YampMessage* msg) {
 	}
 	return heapmsg;
 }
-YampMessage** DupMessageArray(YampMessage** msg, int n){
-	YampMessage** heaparr = malloc(sizeof(YampMessage*)*n);
-	for(int i = 0; i<n; i++){
-		heaparr[i]=DupMessageObject(msg[i]);
+YampMessage** DupMessageArray(YampMessage** msg, int n) {
+	YampMessage** heaparr = malloc(sizeof(YampMessage*) * n);
+	for (int i = 0; i < n; i++) {
+		heaparr[i] = DupMessageObject(msg[i]);
 	}
 	return heaparr;
 }
@@ -599,6 +619,63 @@ size_t curl_buffer_write(char* ptr, size_t size, size_t nmemb, void* userdata) {
 	memcpy(buf->buf + buf->len, ptr, nmemb);
 	buf->len += nmemb;
 	return nmemb;
+}
+
+static void* UploadWorker(void* arg) {
+	UploadJob* job = arg;
+	UploadFilePayload* payload = job->payload;
+
+	size_t mlen = strlen(payload->mime) + 32;
+	char* mime = malloc(mlen);
+	snprintf(mime, mlen, "Content-Type: %s", payload->mime);
+
+	struct curl_slist* headers = NULL;
+	headers = curl_slist_append(headers, mime);
+	headers = curl_slist_append(headers, "Expect:");
+
+	curl_buffer respbuf = {0};
+	CURL* curl = curl_easy_init();
+	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+	curl_easy_setopt(curl, CURLOPT_URL, job->url);
+	curl_easy_setopt(curl, CURLOPT_POST, 1L);
+	curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload->file);
+	curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE,
+					 (curl_off_t)payload->len);
+	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_buffer_write);
+	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &respbuf);
+	curl_easy_setopt(curl, CURLOPT_NOSIGNAL,
+					 1L); // required for threaded curl on POSIX
+
+	char* filename_out = NULL;
+	CURLcode rc = curl_easy_perform(curl);
+	long http_code = 0;
+	if (rc == CURLE_OK) {
+		curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
+		if ((http_code == 200 || http_code == 201) && respbuf.buf) {
+			cJSON* resp =
+				cJSON_ParseWithLength((char*)respbuf.buf, respbuf.len);
+			cJSON* fn = resp ? cJSON_GetObjectItem(resp, "filename") : NULL;
+			if (cJSON_IsString(fn))
+				filename_out = strdup(fn->valuestring);
+			cJSON_Delete(resp);
+		} else {
+			printf("file upload returned %ld\n", http_code);
+		}
+	}
+	if (job->done) // NOTE: runs on this worker thread
+		job->done(filename_out, filename_out != NULL, payload->userdata);
+
+	free(filename_out);
+	free(respbuf.buf);
+	curl_slist_free_all(headers);
+	curl_easy_cleanup(curl);
+	free(mime);
+	free(job->url);
+	free(payload->mime);
+	free(payload->file);
+	free(payload);
+	free(job);
+	return NULL;
 }
 void HandleResponse(cJSON* srvr, CallbackStackEntry* callback_entry,
 					int success, int err) {
@@ -729,7 +806,7 @@ void HandleResponse(cJSON* srvr, CallbackStackEntry* callback_entry,
 			msgs[i] = ParseMessageObject(cJSON_GetArrayItem(msgarr, i));
 		}
 		((YampMessageHistoryCb)cb)(
-			msgs, n, cJSON_GetObjectItem(response, "has_more")->valueint,err);
+			msgs, n, cJSON_GetObjectItem(response, "has_more")->valueint, err);
 		for (int i = 0; i < n; i++) {
 			FreeMessageObject(msgs[i]);
 		}
@@ -752,64 +829,27 @@ void HandleResponse(cJSON* srvr, CallbackStackEntry* callback_entry,
 		if (!success || !cJSON_IsString(tokitem) || !YampHTTPAddress) {
 			if (done)
 				done(NULL, 0, payload->userdata);
-			goto upload_cleanup;
+			free(payload->mime);
+			free(payload->file);
+			free(payload);
+			return;
 		}
 
+		UploadJob* job = malloc(sizeof(*job));
 		size_t ulen =
 			strlen(YampHTTPAddress) + strlen(tokitem->valuestring) + 32;
-		char* url = malloc(ulen);
-		snprintf(url, ulen, "%s/cdn/upload/%s", YampHTTPAddress,
+		job->url = malloc(ulen);
+		snprintf(job->url, ulen, "%s/cdn/upload/%s", YampHTTPAddress,
 				 tokitem->valuestring);
+		job->payload = payload;
+		job->done = done;
 
-		size_t mlen = strlen(payload->mime) + 32;
-		char* mime = malloc(mlen);
-		snprintf(mime, mlen, "Content-Type: %s", payload->mime);
-
-		struct curl_slist* headers = NULL;
-		headers = curl_slist_append(headers, mime);
-		headers = curl_slist_append(headers, "Expect:");
-
-		curl_buffer respbuf = {0}; // zeroed
-		CURL* curl = curl_easy_init();
-		curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-		curl_easy_setopt(curl, CURLOPT_URL, url);
-		curl_easy_setopt(curl, CURLOPT_POST, 1L);
-		curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload->file);
-		curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE,
-						 (curl_off_t)payload->len);
-		curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_buffer_write);
-		curl_easy_setopt(curl, CURLOPT_WRITEDATA, &respbuf);
-
-		char* filename_out = NULL;
-		CURLcode rc = curl_easy_perform(curl);
-		long http_code = 0;
-		if (rc == CURLE_OK) {
-			curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
-			if ((http_code == 200 || http_code == 201) && respbuf.buf) {
-				cJSON* resp =
-					cJSON_ParseWithLength((char*)respbuf.buf, respbuf.len);
-				cJSON* fn = resp ? cJSON_GetObjectItem(resp, "filename") : NULL;
-				if (cJSON_IsString(fn))
-					filename_out = strdup(fn->valuestring);
-				cJSON_Delete(resp);
-			} else {
-				printf("file upload returned %i", http_code);
-			}
+		pthread_t t;
+		if (pthread_create(&t, NULL, UploadWorker, job) == 0) {
+			pthread_detach(t);
+		} else {
+			UploadWorker(job); // fall back to running inline
 		}
-		if (done)
-			done(filename_out, filename_out != NULL, payload->userdata);
-
-		free(filename_out);
-		free(respbuf.buf);
-		curl_slist_free_all(headers);
-		curl_easy_cleanup(curl);
-		free(mime);
-		free(url);
-
-	upload_cleanup:
-		free(payload->mime);
-		free(payload->file);
-		free(payload);
 	} else if (strcmp(ep, "JoinSpace") == 0) {
 		// add a listener later
 	} else if (strcmp(ep, "CreateSpaceInvite") == 0) {
@@ -844,6 +884,34 @@ void YAMPRegisterEventListener(YampEventListener* listener) {
 
 	last->next = listener;
 }
+
+static CallbackStackEntry* TakeCallback(int reqid) {
+	pthread_mutex_lock(&CallbackLock);
+	CallbackStackEntry* e = CallbackStack;
+	for (; e; e = e->after) {
+		if (e->reqid == reqid) {
+			if (e->before)
+				e->before->after = e->after;
+			else
+				CallbackStack = e->after;
+			if (e->after)
+				e->after->before = e->before;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&CallbackLock);
+	return e;
+}
+
+// A send that never made it onto the wire completes its callback with failure
+static void FailRequest(int reqid) {
+	CallbackStackEntry* e = TakeCallback(reqid);
+	if (e) {
+		HandleResponse(NULL, e, 0, -1);
+		free(e);
+	}
+}
+
 void* YAMPRecvLoop(void* fd) {
 	uint32_t len;
 	char* payload;
@@ -856,33 +924,18 @@ void* YAMPRecvLoop(void* fd) {
 			int success = cJSON_IsTrue(cJSON_GetObjectItem(srvr, "success"));
 			cJSON* errorobj = cJSON_GetObjectItem(srvr, "error");
 			int error = 0;
-			if(errorobj){
-				cJSON* errcode = cJSON_GetObjectItem(errorobj,"code");
+			if (errorobj) {
+				cJSON* errcode = cJSON_GetObjectItem(errorobj, "code");
 				error = errcode->valueint;
 			}
-			if(!cJSON_IsString(type)){ 
+			if (!cJSON_IsString(type)) {
 				goto cleanup; // bogus server
 			}
 			if (strcmp(type->valuestring, "response") == 0) {
-				if (CallbackStack) {
-					for (CallbackStackEntry* callback = CallbackStack; callback;
-						 callback = callback->after) {
-						if (reqid == callback->reqid) {
-							if (reqid == last_reqid) {
-								last_reqid--;
-							}
-							HandleResponse(srvr, callback, success,error);
-							if (callback->before) {
-								callback->before->after = callback->after;
-							} else {
-								CallbackStack = callback->after;
-							}
-							if (callback->after)
-								callback->after->before = callback->before;
-							free(callback);
-							break;
-						}
-					}
+				CallbackStackEntry* callback = TakeCallback(reqid);
+				if (callback) {
+					HandleResponse(srvr, callback, success, error);
+					free(callback);
 				}
 			} else if (strcmp(type->valuestring, "event") == 0) {
 				cJSON* event = cJSON_GetObjectItem(srvr, "event");
@@ -983,7 +1036,8 @@ void* YAMPRecvLoop(void* fd) {
 
 					FreeChannelObject(conversation);
 				} else if (strcmp(eventname, "ChannelDeleted") == 0) {
-					char* id = cJSON_GetStringValue(cJSON_GetObjectItem(eventdata,"channel"));
+					char* id = cJSON_GetStringValue(
+						cJSON_GetObjectItem(eventdata, "channel"));
 					for (YampEventListener* l = EventListeners; l;
 						 l = l->next) {
 						if (l->onChannelDeleted)
@@ -1050,25 +1104,29 @@ void* YAMPRecvLoop(void* fd) {
 
 					FreeUserObject(user);
 				} else if (strcmp(eventname, "MemberJoined") == 0) {
-					char* channel = cJSON_GetObjectItem(eventdata, "channel_id")->valuestring;
-					printf("%s\n",channel);
-					YampUser* user = ParseUserJSON(cJSON_GetObjectItem(eventdata,"member"));
+					char* channel = cJSON_GetObjectItem(eventdata, "channel_id")
+										->valuestring;
+					printf("%s\n", channel);
+					YampUser* user =
+						ParseUserJSON(cJSON_GetObjectItem(eventdata, "member"));
 
 					for (YampEventListener* l = EventListeners; l;
 						 l = l->next) {
 						if (l->onMemberJoined)
-							l->onMemberJoined(user,channel);
+							l->onMemberJoined(user, channel);
 					}
 
 					FreeUserObject(user);
 				} else if (strcmp(eventname, "MemberLeft") == 0) {
-					char* channel = cJSON_GetObjectItem(eventdata, "channel_id")->valuestring;
-					YampUser* user = ParseUserJSON(cJSON_GetObjectItem(eventdata,"member"));
+					char* channel = cJSON_GetObjectItem(eventdata, "channel_id")
+										->valuestring;
+					YampUser* user =
+						ParseUserJSON(cJSON_GetObjectItem(eventdata, "member"));
 
 					for (YampEventListener* l = EventListeners; l;
 						 l = l->next) {
 						if (l->onMemberLeft)
-							l->onMemberLeft(user,channel);
+							l->onMemberLeft(user, channel);
 					}
 
 					FreeUserObject(user);
@@ -1076,7 +1134,7 @@ void* YAMPRecvLoop(void* fd) {
 
 			event_done:;
 			}
-			cleanup:
+		cleanup:
 			cJSON_Delete(srvr);
 			free(payload);
 		} else {
@@ -1158,33 +1216,101 @@ int SplitAddress(char* address, char** username, char** server) {
 	return 1;
 }
 
+static void* SendWorker(void* arg) {
+	(void)arg;
+	for (;;) {
+		pthread_mutex_lock(&SendLock);
+		while (!SendHead)
+			pthread_cond_wait(&SendCond, &SendLock);
+		SendItem* it = SendHead;
+		SendHead = it->next;
+		if (!SendHead)
+			SendTail = NULL;
+		pthread_mutex_unlock(&SendLock);
+
+		uint32_t off = 0;
+		int ok = 1;
+		while (off < it->total) {
+			int w = SSL_write(it->fd, it->buf + off, (int)(it->total - off));
+			if (w <= 0) {
+				ok = 0;
+				break;
+			}
+			off += w;
+		}
+		if (!ok)
+			FailRequest(it->reqid);
+		free(it->buf);
+		free(it);
+	}
+	return NULL;
+}
+
+static void StartSendWorker(void) {
+	pthread_t t;
+	if (pthread_create(&t, NULL, SendWorker, NULL) == 0)
+		pthread_detach(t);
+}
+
+static int TLS_YAMPSend_Async(SSL* fd, int reqid, const char* payload,
+							  uint32_t size) {
+	pthread_once(&SendOnce, StartSendWorker);
+
+	SendItem* it = malloc(sizeof(*it));
+	if (!it)
+		return 0;
+	it->buf = malloc(4 + (size_t)size);
+	if (!it->buf) {
+		free(it);
+		return 0;
+	}
+	uint32_t nl = htonl(size);
+	memcpy(it->buf, &nl, 4);
+	memcpy(it->buf + 4, payload, size);
+	it->total = size + 4;
+	it->fd = fd;
+	it->reqid = reqid;
+	it->next = NULL;
+
+	pthread_mutex_lock(&SendLock);
+	if (SendTail)
+		SendTail->next = it;
+	else
+		SendHead = it;
+	SendTail = it;
+	pthread_cond_signal(&SendCond);
+	pthread_mutex_unlock(&SendLock);
+	return 1;
+}
 void YAMPPushCallback(int reqid, char* endpoint, void* callback, void* data) {
 	CallbackStackEntry* entry = malloc(sizeof(*entry));
 	if (!entry)
 		return;
-
 	entry->callback = callback;
 	entry->reqid = reqid;
 	entry->endpoint = endpoint;
 	entry->data = data;
 	entry->after = NULL;
 
-	CallbackStackEntry* last_entry = CallbackStack;
-
-	while (last_entry && last_entry->after)
-		last_entry = last_entry->after;
-
-	entry->before = last_entry;
-
-	if (last_entry)
-		last_entry->after = entry;
+	pthread_mutex_lock(&CallbackLock);
+	CallbackStackEntry* last = CallbackStack;
+	while (last && last->after)
+		last = last->after;
+	entry->before = last;
+	if (last)
+		last->after = entry;
 	else
 		CallbackStack = entry;
+	pthread_mutex_unlock(&CallbackLock);
 }
+
 int YAMPSendRequest(SSL* fd, const char* endpoint, cJSON* data, void* callback,
 					void* userdata) {
+	pthread_mutex_lock(&CallbackLock);
 	int reqid = last_reqid++;
-	YAMPPushCallback(reqid, endpoint, callback, userdata);
+	pthread_mutex_unlock(&CallbackLock);
+
+	YAMPPushCallback(reqid, (char*)endpoint, callback, userdata);
 
 	cJSON* root = cJSON_CreateObject();
 	cJSON_AddNumberToObject(root, "reqid", reqid);
@@ -1192,11 +1318,16 @@ int YAMPSendRequest(SSL* fd, const char* endpoint, cJSON* data, void* callback,
 	cJSON_AddStringToObject(root, "endpoint", endpoint);
 	cJSON_AddItemToObject(root, "payload", data);
 	char* finalPayload = cJSON_PrintUnformatted(root);
-	TLSYAMPSend(fd, finalPayload, strlen(finalPayload));
-	cJSON_free(finalPayload);
 	cJSON_Delete(root);
+
+	int ok = finalPayload && TLS_YAMPSend_Async(fd, reqid, finalPayload,
+												(uint32_t)strlen(finalPayload));
+	cJSON_free(finalPayload);
+	if (!ok)
+		FailRequest(reqid);
 	return 1;
 }
+
 int YAMPAuth(SSL* fd, char* token, void* callback) {
 	cJSON* data = cJSON_CreateObject();
 	cJSON_AddStringToObject(data, "token", token);
@@ -1242,7 +1373,8 @@ int YAMPSendMessage(SSL* fd, char* where, YampMessage* msg, int nonce,
 	cJSON* data = cJSON_CreateObject();
 	cJSON_AddStringToObject(data, "channel", where);
 	cJSON_AddStringToObject(data, "content", msg->content);
-	cJSON_AddStringToObject(data, "reply_id", msg->reply->id);
+	if (msg->reply)
+		cJSON_AddStringToObject(data, "reply_id", msg->reply->id);
 	cJSON* attachments = msg->nAttachments ? cJSON_CreateArray() : NULL;
 	for (int i = 0; i < msg->nAttachments; i++) {
 		cJSON* attachment = CreateAttachmentJSON(msg->attachments[i]);
@@ -1425,7 +1557,8 @@ int YAMPGCKick(SSL* fd, char* user_id, char* gc_id, void* callback) {
 	YAMPSendRequest(fd, "GC_KickMember", data, callback, NULL);
 	return 1;
 }
-int YAMPGCTransferOwnership(SSL* fd, char* user_id, char* gc_id, void* callback) {
+int YAMPGCTransferOwnership(SSL* fd, char* user_id, char* gc_id,
+							void* callback) {
 	cJSON* data = cJSON_CreateObject();
 	cJSON_AddStringToObject(data, "user", user_id);
 	cJSON_AddStringToObject(data, "gc", gc_id);

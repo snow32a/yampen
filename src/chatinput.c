@@ -114,9 +114,9 @@ int EntryKeyHandler(GtkEventControllerKey* controller, guint keyval,
 		strncpy(ps->channel, currentChannel->id, sizeof(ps->channel) - 1);
 
 		TypingStopped=1;
-		GtkWidget* msgrow = PushUIMessage(chatscroll, chatarea, ps->msg, 1);
+		ps->nonce = RegisterMessageSilhouette();
+		PushUIMessage(chatscroll, chatarea, ps->msg, 1,ps->nonce);
 		ScrollChatToBottom();
-		ps->nonce = RegisterMessageSilhouette(msgrow);
 
 		int n = 0;
 		for (AttachementEntry* c = curAttachements; c; c = c->after)

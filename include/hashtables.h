@@ -16,5 +16,5 @@ char *GetPfpPath(char *username);
 void InsertSpaceObject(char *id, YampSpace* obj);
 YampSpace *GetSpaceObject(char *id);
 void InitMessageSilhouettes(void);
-int RegisterMessageSilhouette(GtkWidget *msgrow);
+int RegisterMessageSilhouette();
 GtkWidget *GetMessageSilhouettes(int index);
