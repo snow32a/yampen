@@ -1,13 +1,13 @@
 include config.mk
 
-SRC = src/*.c protocol/*.c
+SRC = src/*.c protocol/*.c src/gem/src/*.c
 
 RES_DEPS := assets.gresource.xml $(shell glib-compile-resources \
     --sourcedir=. --generate-dependencies assets.gresource.xml 2>/dev/null)
 
 CC = gcc
 
-CFLAGS := -Wall -g -O0 -Iprotocol -Iinclude $(CFLAGS)
+CFLAGS := -Wall -g -O0 -Iprotocol -Iinclude -Isrc/gem/include $(CFLAGS)
 
 BUILD_DIR := build
 ifeq ($(PLATFORM),win32)

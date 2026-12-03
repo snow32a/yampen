@@ -20,7 +20,7 @@ typedef struct {
 } UploadCtx;
 
 void FinishSend(PendingSend* ps) {
-	YAMPSendMessage(mainsock, ps->channel, ps->msg, ps->nonce, NULL);
+	YAMPSendMessage(mainsock, ps->channel, ps->msg, 1, ps->nonce, NULL);
 	for (int i = 0; i < ps->msg->nAttachments; i++) {
 		free((gchar*)ps->msg->attachments[i]->url);
 		free((gchar*)ps->msg->attachments[i]->mime);
@@ -113,10 +113,11 @@ int EntryKeyHandler(GtkEventControllerKey* controller, guint keyval,
 		ps->msg->timestamp = time(NULL);
 		strncpy(ps->channel, currentChannel->id, sizeof(ps->channel) - 1);
 
-		TypingStopped=1;
+		TypingStopped = 1;
 		ps->nonce = RegisterMessageSilhouette();
-		PushUIMessage(chatscroll, chatarea, ps->msg, 1,ps->nonce);
-		ScrollChatToBottom();
+		PushUIMessage(chatscroll, chatarea, ps->msg, 1, 0, ps->nonce);
+		while (g_main_context_pending(NULL))
+			g_main_context_iteration(NULL, FALSE);
 
 		int n = 0;
 		for (AttachementEntry* c = curAttachements; c; c = c->after)

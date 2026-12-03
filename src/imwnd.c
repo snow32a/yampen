@@ -132,6 +132,10 @@ void OnUITransferGCOwnership(YampUser* usr, void* dat) {
 	YAMPGCTransferOwnership(mainsock, usr->id, dat, NULL);
 }
 void OnDMRowSelected(GtkListBox* box, GtkListBoxRow* row, gpointer user_data) {
+	if (!row) {
+		return;
+	}
+
 	gtk_list_box_unselect_all(GTK_LIST_BOX(toptabs));
 	gtk_stack_set_visible_child_name(GTK_STACK(stackpane), "chat");
 	if (!row) {
@@ -594,6 +598,9 @@ void UserDetailsBoxOnClick(gpointer none) {
 }
 
 void DMsListTopPagesCB(GtkListBox* lb, GtkListBoxRow* lbr, void* data) {
+	if (!lbr) {
+		return;
+	}
 	gtk_list_box_unselect_all(GTK_LIST_BOX(dmlist));
 	gtk_stack_set_visible_child_name(GTK_STACK(stackpane), "friends");
 }
@@ -1196,9 +1203,18 @@ static gboolean receive_im_main_thread(gpointer user_data) {
 
 		TypingRemove(usr->id);
 		if (payload->nonce == -1 ||
-			!ChatView_ResolveSilhouette(payload->nonce, payload->msg))
-			PushUIMessage(chatscroll, chatarea, payload->msg, 0,
+			!ChatView_ResolveSilhouette(payload->nonce, payload->msg)) {
+			int mentioned = 0;
+			for (int i = 0; i < payload->msg->nMentions; i++) {
+				if (strcmp(payload->msg->mentions[i]->uid, curUserID) == 0) {
+					// if we add suppressing/muting mentions, do its checks here
+					mentioned = 1;
+					break;
+				}
+			}
+			PushUIMessage(chatscroll, chatarea, payload->msg, 0, mentioned,
 						  payload->nonce);
+		}
 	} else {
 		GtkWidget* notifcontent = gtk_label_new(payload->msg->content);
 		CreateClientNotification(notifoverlay, "New Message", notifcontent);
@@ -1229,9 +1245,17 @@ gboolean HistoryLoadedMainThread(HistoryLoadPayload* payload) {
 		if (!usr) {
 			return G_SOURCE_REMOVE;
 		}
-		PushUIMessage(chatscroll, chatarea, payload->msgs[i], 0, -1);
+
+		int mentioned = 0;
+		for (int i = 0; i < payload->msgs[i]->nMentions; i++) {
+			if (strcmp(payload->msgs[i]->mentions[i]->uid, curUserID) == 0) {
+				// if we add suppressing/muting mentions, do its checks here too, maybe even make a helper to check
+				mentioned = 1;
+				break;
+			}
+		}
+		PushUIMessage(chatscroll, chatarea, payload->msgs[i], 0, mentioned, -1);
 	}
-	ScrollChatToBottom();
 	for (int i = 0; i < payload->nmsgs; i++)
 		FreeMessageObject(payload->msgs[i]);
 	free(payload->msgs);
@@ -1671,6 +1695,8 @@ void StartMainIMWindow(const YampLoginData* dat) {
 								   GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
 	GtkAdjustment* adj =
 		gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(chatscroll));
+	g_signal_connect(adj, "notify::upper",
+					 G_CALLBACK(ChatView_AdjustmentChanged), NULL);
 
 	gtk_widget_set_hexpand(chatscroll, TRUE);
 	gtk_widget_set_vexpand(chatscroll, TRUE);
@@ -1689,9 +1715,6 @@ void StartMainIMWindow(const YampLoginData* dat) {
 	gtk_widget_set_vexpand(chatarea, TRUE);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(chatscroll), chatarea);
 
-	GdkFrameClock* fc = gtk_widget_get_frame_clock(chatarea);
-	g_signal_connect_after(fc, "layout", G_CALLBACK(OnClockLayout), NULL);
-
 	gtk_overlay_add_overlay(GTK_OVERLAY(chatoverlay), chatscroll);
 	gtk_box_append(GTK_BOX(chatvbox), chatoverlay);
 
@@ -1704,6 +1727,7 @@ void StartMainIMWindow(const YampLoginData* dat) {
 	gtk_widget_set_valign(typingindicator, GTK_ALIGN_END);
 	gtk_overlay_add_overlay(GTK_OVERLAY(chatoverlay), typingindicator);
 
+	GtkWidget* replyindbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
 	replyindicator = gtk_label_new(NULL);
 	gtk_widget_set_margin_top(replyindicator, 5);
 	gtk_label_set_yalign(GTK_LABEL(replyindicator), 0.5f);

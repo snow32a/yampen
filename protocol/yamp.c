@@ -555,6 +555,34 @@ char* ProcessAttachmentURL(char* input) {
 	g_free(enc);
 	return url;
 }
+void FreeMentionObject(YampMention* m) { free(m); }
+
+YampMention* DupMentionObject(const YampMention* m) {
+	if (!m)
+		return NULL;
+	YampMention* r = malloc(sizeof(*r));
+	*r = *m;
+	return r;
+}
+
+YampMention* ParseMentionJSON(cJSON* json) {
+	const char* uid = JsonStrOrNull(json, "user_id");
+	const char* mid = JsonStrOrNull(json, "message_id");
+	if (!uid)
+		return NULL;
+	YampMention* m = calloc(1, sizeof(*m));
+	if (!m)
+		return NULL;
+	CopyID(m->uid, sizeof(m->uid) - 1, uid);
+	CopyID(m->mid, sizeof(m->mid) - 1, mid);
+	return m;
+}
+
+cJSON* CreateMentionJSON(const YampMention* m) {
+	cJSON* obj = cJSON_CreateObject();
+	cJSON_AddStringToObject(obj, "user_id", m->uid);
+	return obj;
+}
 YampMessage* ParseMessageObject(cJSON* object) {
 	YampMessage* msg = malloc(sizeof(YampMessage));
 	*msg = (YampMessage){0};
@@ -582,6 +610,21 @@ YampMessage* ParseMessageObject(cJSON* object) {
 			}
 		}
 	}
+	cJSON* mentarr = cJSON_GetObjectItem(object, "mentions");
+	if (cJSON_IsArray(mentarr)) {
+		int n = cJSON_GetArraySize(mentarr);
+		if (n > 0) {
+			msg->mentions = calloc(n, sizeof(YampMention*));
+			if (msg->mentions) {
+				for (int i = 0; i < n; i++) {
+					YampMention* m =
+						ParseMentionJSON(cJSON_GetArrayItem(mentarr, i));
+					if (m)
+						msg->mentions[msg->nMentions++] = m;
+				}
+			}
+		}
+	}
 	return msg;
 }
 YampMessage* DupMessageObject(YampMessage* msg) {
@@ -598,6 +641,12 @@ YampMessage* DupMessageObject(YampMessage* msg) {
 		for (int i = 0; i < heapmsg->nAttachments; i++) {
 			heapmsg->attachments[i] = DupAttachmentObject(msg->attachments[i]);
 		}
+	}
+	heapmsg->mentions = NULL;
+	if (msg->mentions && msg->nMentions) {
+		heapmsg->mentions = malloc(sizeof(YampMention*) * msg->nMentions);
+		for (int i = 0; i < msg->nMentions; i++)
+			heapmsg->mentions[i] = DupMentionObject(msg->mentions[i]);
 	}
 	return heapmsg;
 }
@@ -917,6 +966,7 @@ void* YAMPRecvLoop(void* fd) {
 	char* payload;
 	while (1) {
 		if (TLSYAMPRecv(fd, &payload, &len)) {
+			printf("%s\n",payload);
 			cJSON* srvr = cJSON_Parse(payload);
 			cJSON* type = cJSON_GetObjectItem(srvr, "type");
 			int reqid =
@@ -1368,7 +1418,7 @@ int YAMPListConversations(SSL* fd, void* callback) {
 }
 // the message type here is slimmed, only relevant fields are used, you dont
 // have to fill most of the fields
-int YAMPSendMessage(SSL* fd, char* where, YampMessage* msg, int nonce,
+int YAMPSendMessage(SSL* fd, char* where, YampMessage* msg, int MentionReply, int nonce,
 					void* callback) {
 	cJSON* data = cJSON_CreateObject();
 	cJSON_AddStringToObject(data, "channel", where);
@@ -1380,7 +1430,18 @@ int YAMPSendMessage(SSL* fd, char* where, YampMessage* msg, int nonce,
 		cJSON* attachment = CreateAttachmentJSON(msg->attachments[i]);
 		cJSON_AddItemToArray(attachments, attachment);
 	}
-	cJSON_AddItemToObject(data, "attachments", attachments);
+	if (msg->attachments && msg->nAttachments)
+		cJSON_AddItemToObject(data, "attachments", attachments);
+
+	if (msg->mentions && msg->nMentions) {
+		cJSON* mentions = cJSON_CreateArray();
+		for (int i = 0; i < msg->nMentions; i++)
+			cJSON_AddItemToArray(mentions, CreateMentionJSON(msg->mentions[i]));
+		cJSON_AddItemToObject(data, "mentions", mentions);
+	}
+	if(MentionReply){
+		cJSON_AddBoolToObject(data, "mention_reply", MentionReply);
+	}
 	cJSON_AddNumberToObject(data, "nonce", nonce);
 	YAMPSendRequest(fd, "SendMessage", data, callback, NULL);
 	return 0;

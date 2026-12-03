@@ -6,6 +6,7 @@ struct _YampenChatMsgObject {
     GObject parent_instance;
     YampMessage* msg;
     int isSilhouette;
+    int mentioned;
     int nonce;
     YampenRowKind kind;
     char* title;
@@ -33,10 +34,11 @@ static void yampen_chat_msg_object_class_init(YampenChatMsgObjectClass* klass) {
 static void yampen_chat_msg_object_init(YampenChatMsgObject* self) {}
 
 YampenChatMsgObject* yampen_chat_msg_object_new(YampMessage* msg,
-												int isSilhouette, int nonce) {
+												int isSilhouette, int mentioned, int nonce) {
 	YampenChatMsgObject* ret = g_object_new(YAMPEN_TYPE_CHAT_MSG_OBJECT, NULL);
 	ret->isSilhouette = isSilhouette;
     ret->nonce = nonce;
+    ret->mentioned = mentioned;
 	ret->msg = DupMessageObject(msg);
 	return ret;
 }
@@ -53,6 +55,9 @@ int yampen_chat_msg_object_is_silhouette(YampenChatMsgObject* obj) {
 }
 int yampen_chat_msg_object_get_nonce(YampenChatMsgObject* obj) {
     return obj->nonce;
+}
+int yampen_chat_msg_object_is_mentioned(YampenChatMsgObject* obj) {
+    return obj->mentioned;
 }
 
 YampenChatMsgObject* yampen_chat_msg_object_new_system(const char* markup) {

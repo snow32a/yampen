@@ -1,5 +1,47 @@
 [
   {
+    "file": "src/assets.c",
+    "arguments": [
+      "/usr/bin/gcc",
+      "-I/usr/include/libsecret-1",
+      "-I/usr/include/gio-unix-2.0",
+      "-I/usr/include/tss2",
+      "-I/usr/include/gtk-4.0",
+      "-I/usr/include/graphene-1.0",
+      "-I/usr/lib/graphene-1.0/include",
+      "-I/usr/include/librsvg-2.0",
+      "-I/usr/include/gdk-pixbuf-2.0",
+      "-I/usr/include/glycin-2",
+      "-I/usr/include/cairo",
+      "-I/usr/include/libxml2",
+      "-I/usr/include/pango-1.0",
+      "-I/usr/include/libmount",
+      "-I/usr/include/blkid",
+      "-I/usr/include/fribidi",
+      "-I/usr/include/pixman-1",
+      "-I/usr/include/harfbuzz",
+      "-I/usr/include/freetype2",
+      "-I/usr/include/libpng16",
+      "-I/usr/include/glib-2.0",
+      "-I/usr/lib/glib-2.0/include",
+      "-I/usr/include/sysprof-6",
+      "-I/usr/include/cjson",
+      "-DHAVE_LIBSECRET",
+      "-fsanitize=address",
+      "-Wall",
+      "-g",
+      "-O0",
+      "-Iprotocol",
+      "-Iinclude",
+      "-Isrc/gem/include",
+      "-o",
+      "build/usr/bin/yampen",
+      "src/assets.c"
+    ],
+    "directory": "/home/winsped/Projects/yampen",
+    "output": "build/usr/bin/yampen"
+  },
+  {
     "file": "src/avatar.c",
     "arguments": [
       "/usr/bin/gcc",
@@ -33,12 +75,97 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/avatar.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
+  },
+  {
+    "file": "src/channeltree.c",
+    "arguments": [
+      "/usr/bin/gcc",
+      "-I/usr/include/libsecret-1",
+      "-I/usr/include/gio-unix-2.0",
+      "-I/usr/include/tss2",
+      "-I/usr/include/gtk-4.0",
+      "-I/usr/include/graphene-1.0",
+      "-I/usr/lib/graphene-1.0/include",
+      "-I/usr/include/librsvg-2.0",
+      "-I/usr/include/gdk-pixbuf-2.0",
+      "-I/usr/include/glycin-2",
+      "-I/usr/include/cairo",
+      "-I/usr/include/libxml2",
+      "-I/usr/include/pango-1.0",
+      "-I/usr/include/libmount",
+      "-I/usr/include/blkid",
+      "-I/usr/include/fribidi",
+      "-I/usr/include/pixman-1",
+      "-I/usr/include/harfbuzz",
+      "-I/usr/include/freetype2",
+      "-I/usr/include/libpng16",
+      "-I/usr/include/glib-2.0",
+      "-I/usr/lib/glib-2.0/include",
+      "-I/usr/include/sysprof-6",
+      "-I/usr/include/cjson",
+      "-DHAVE_LIBSECRET",
+      "-fsanitize=address",
+      "-Wall",
+      "-g",
+      "-O0",
+      "-Iprotocol",
+      "-Iinclude",
+      "-Isrc/gem/include",
+      "-o",
+      "build/usr/bin/yampen",
+      "src/channeltree.c"
+    ],
+    "directory": "/home/winsped/Projects/yampen",
+    "output": "build/usr/bin/yampen"
+  },
+  {
+    "file": "src/chat_msg_object.c",
+    "arguments": [
+      "/usr/bin/gcc",
+      "-I/usr/include/libsecret-1",
+      "-I/usr/include/gio-unix-2.0",
+      "-I/usr/include/tss2",
+      "-I/usr/include/gtk-4.0",
+      "-I/usr/include/graphene-1.0",
+      "-I/usr/lib/graphene-1.0/include",
+      "-I/usr/include/librsvg-2.0",
+      "-I/usr/include/gdk-pixbuf-2.0",
+      "-I/usr/include/glycin-2",
+      "-I/usr/include/cairo",
+      "-I/usr/include/libxml2",
+      "-I/usr/include/pango-1.0",
+      "-I/usr/include/libmount",
+      "-I/usr/include/blkid",
+      "-I/usr/include/fribidi",
+      "-I/usr/include/pixman-1",
+      "-I/usr/include/harfbuzz",
+      "-I/usr/include/freetype2",
+      "-I/usr/include/libpng16",
+      "-I/usr/include/glib-2.0",
+      "-I/usr/lib/glib-2.0/include",
+      "-I/usr/include/sysprof-6",
+      "-I/usr/include/cjson",
+      "-DHAVE_LIBSECRET",
+      "-fsanitize=address",
+      "-Wall",
+      "-g",
+      "-O0",
+      "-Iprotocol",
+      "-Iinclude",
+      "-Isrc/gem/include",
+      "-o",
+      "build/usr/bin/yampen",
+      "src/chat_msg_object.c"
+    ],
+    "directory": "/home/winsped/Projects/yampen",
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/chatinput.c",
@@ -74,12 +201,13 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/chatinput.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/chatwnd.c",
@@ -115,12 +243,13 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/chatwnd.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/emojipopover.c",
@@ -156,12 +285,13 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/emojipopover.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/gcmemselect.c",
@@ -197,12 +327,13 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/gcmemselect.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/gcsettings.c",
@@ -238,12 +369,55 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/gcsettings.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
+  },
+  {
+    "file": "src/globals.c",
+    "arguments": [
+      "/usr/bin/gcc",
+      "-I/usr/include/libsecret-1",
+      "-I/usr/include/gio-unix-2.0",
+      "-I/usr/include/tss2",
+      "-I/usr/include/gtk-4.0",
+      "-I/usr/include/graphene-1.0",
+      "-I/usr/lib/graphene-1.0/include",
+      "-I/usr/include/librsvg-2.0",
+      "-I/usr/include/gdk-pixbuf-2.0",
+      "-I/usr/include/glycin-2",
+      "-I/usr/include/cairo",
+      "-I/usr/include/libxml2",
+      "-I/usr/include/pango-1.0",
+      "-I/usr/include/libmount",
+      "-I/usr/include/blkid",
+      "-I/usr/include/fribidi",
+      "-I/usr/include/pixman-1",
+      "-I/usr/include/harfbuzz",
+      "-I/usr/include/freetype2",
+      "-I/usr/include/libpng16",
+      "-I/usr/include/glib-2.0",
+      "-I/usr/lib/glib-2.0/include",
+      "-I/usr/include/sysprof-6",
+      "-I/usr/include/cjson",
+      "-DHAVE_LIBSECRET",
+      "-fsanitize=address",
+      "-Wall",
+      "-g",
+      "-O0",
+      "-Iprotocol",
+      "-Iinclude",
+      "-Isrc/gem/include",
+      "-o",
+      "build/usr/bin/yampen",
+      "src/globals.c"
+    ],
+    "directory": "/home/winsped/Projects/yampen",
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/hashtables.c",
@@ -279,12 +453,55 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/hashtables.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
+  },
+  {
+    "file": "src/helpers.c",
+    "arguments": [
+      "/usr/bin/gcc",
+      "-I/usr/include/libsecret-1",
+      "-I/usr/include/gio-unix-2.0",
+      "-I/usr/include/tss2",
+      "-I/usr/include/gtk-4.0",
+      "-I/usr/include/graphene-1.0",
+      "-I/usr/lib/graphene-1.0/include",
+      "-I/usr/include/librsvg-2.0",
+      "-I/usr/include/gdk-pixbuf-2.0",
+      "-I/usr/include/glycin-2",
+      "-I/usr/include/cairo",
+      "-I/usr/include/libxml2",
+      "-I/usr/include/pango-1.0",
+      "-I/usr/include/libmount",
+      "-I/usr/include/blkid",
+      "-I/usr/include/fribidi",
+      "-I/usr/include/pixman-1",
+      "-I/usr/include/harfbuzz",
+      "-I/usr/include/freetype2",
+      "-I/usr/include/libpng16",
+      "-I/usr/include/glib-2.0",
+      "-I/usr/lib/glib-2.0/include",
+      "-I/usr/include/sysprof-6",
+      "-I/usr/include/cjson",
+      "-DHAVE_LIBSECRET",
+      "-fsanitize=address",
+      "-Wall",
+      "-g",
+      "-O0",
+      "-Iprotocol",
+      "-Iinclude",
+      "-Isrc/gem/include",
+      "-o",
+      "build/usr/bin/yampen",
+      "src/helpers.c"
+    ],
+    "directory": "/home/winsped/Projects/yampen",
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/imwnd.c",
@@ -320,12 +537,55 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/imwnd.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
+  },
+  {
+    "file": "src/imwnd_parts.c",
+    "arguments": [
+      "/usr/bin/gcc",
+      "-I/usr/include/libsecret-1",
+      "-I/usr/include/gio-unix-2.0",
+      "-I/usr/include/tss2",
+      "-I/usr/include/gtk-4.0",
+      "-I/usr/include/graphene-1.0",
+      "-I/usr/lib/graphene-1.0/include",
+      "-I/usr/include/librsvg-2.0",
+      "-I/usr/include/gdk-pixbuf-2.0",
+      "-I/usr/include/glycin-2",
+      "-I/usr/include/cairo",
+      "-I/usr/include/libxml2",
+      "-I/usr/include/pango-1.0",
+      "-I/usr/include/libmount",
+      "-I/usr/include/blkid",
+      "-I/usr/include/fribidi",
+      "-I/usr/include/pixman-1",
+      "-I/usr/include/harfbuzz",
+      "-I/usr/include/freetype2",
+      "-I/usr/include/libpng16",
+      "-I/usr/include/glib-2.0",
+      "-I/usr/lib/glib-2.0/include",
+      "-I/usr/include/sysprof-6",
+      "-I/usr/include/cjson",
+      "-DHAVE_LIBSECRET",
+      "-fsanitize=address",
+      "-Wall",
+      "-g",
+      "-O0",
+      "-Iprotocol",
+      "-Iinclude",
+      "-Isrc/gem/include",
+      "-o",
+      "build/usr/bin/yampen",
+      "src/imwnd_parts.c"
+    ],
+    "directory": "/home/winsped/Projects/yampen",
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/insertspace.c",
@@ -361,12 +621,13 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/insertspace.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/invitedialog.c",
@@ -402,12 +663,13 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/invitedialog.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/login.c",
@@ -443,12 +705,13 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/login.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/main.c",
@@ -484,12 +747,13 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/main.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/memberslist.c",
@@ -525,12 +789,13 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/memberslist.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/message.c",
@@ -566,12 +831,13 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/message.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/notification.c",
@@ -607,12 +873,13 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/notification.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/settings.c",
@@ -648,12 +915,13 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/settings.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/spacesettings.c",
@@ -689,12 +957,55 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/spacesettings.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
+  },
+  {
+    "file": "src/userprofile.c",
+    "arguments": [
+      "/usr/bin/gcc",
+      "-I/usr/include/libsecret-1",
+      "-I/usr/include/gio-unix-2.0",
+      "-I/usr/include/tss2",
+      "-I/usr/include/gtk-4.0",
+      "-I/usr/include/graphene-1.0",
+      "-I/usr/lib/graphene-1.0/include",
+      "-I/usr/include/librsvg-2.0",
+      "-I/usr/include/gdk-pixbuf-2.0",
+      "-I/usr/include/glycin-2",
+      "-I/usr/include/cairo",
+      "-I/usr/include/libxml2",
+      "-I/usr/include/pango-1.0",
+      "-I/usr/include/libmount",
+      "-I/usr/include/blkid",
+      "-I/usr/include/fribidi",
+      "-I/usr/include/pixman-1",
+      "-I/usr/include/harfbuzz",
+      "-I/usr/include/freetype2",
+      "-I/usr/include/libpng16",
+      "-I/usr/include/glib-2.0",
+      "-I/usr/lib/glib-2.0/include",
+      "-I/usr/include/sysprof-6",
+      "-I/usr/include/cjson",
+      "-DHAVE_LIBSECRET",
+      "-fsanitize=address",
+      "-Wall",
+      "-g",
+      "-O0",
+      "-Iprotocol",
+      "-Iinclude",
+      "-Isrc/gem/include",
+      "-o",
+      "build/usr/bin/yampen",
+      "src/userprofile.c"
+    ],
+    "directory": "/home/winsped/Projects/yampen",
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "src/usersettings.c",
@@ -730,12 +1041,13 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "src/usersettings.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
   },
   {
     "file": "protocol/yamp.c",
@@ -771,11 +1083,54 @@
       "-O0",
       "-Iprotocol",
       "-Iinclude",
+      "-Isrc/gem/include",
       "-o",
-      "build/yampen",
+      "build/usr/bin/yampen",
       "protocol/yamp.c"
     ],
     "directory": "/home/winsped/Projects/yampen",
-    "output": "build/yampen"
+    "output": "build/usr/bin/yampen"
+  },
+  {
+    "file": "src/gem/src/gem.c",
+    "arguments": [
+      "/usr/bin/gcc",
+      "-I/usr/include/libsecret-1",
+      "-I/usr/include/gio-unix-2.0",
+      "-I/usr/include/tss2",
+      "-I/usr/include/gtk-4.0",
+      "-I/usr/include/graphene-1.0",
+      "-I/usr/lib/graphene-1.0/include",
+      "-I/usr/include/librsvg-2.0",
+      "-I/usr/include/gdk-pixbuf-2.0",
+      "-I/usr/include/glycin-2",
+      "-I/usr/include/cairo",
+      "-I/usr/include/libxml2",
+      "-I/usr/include/pango-1.0",
+      "-I/usr/include/libmount",
+      "-I/usr/include/blkid",
+      "-I/usr/include/fribidi",
+      "-I/usr/include/pixman-1",
+      "-I/usr/include/harfbuzz",
+      "-I/usr/include/freetype2",
+      "-I/usr/include/libpng16",
+      "-I/usr/include/glib-2.0",
+      "-I/usr/lib/glib-2.0/include",
+      "-I/usr/include/sysprof-6",
+      "-I/usr/include/cjson",
+      "-DHAVE_LIBSECRET",
+      "-fsanitize=address",
+      "-Wall",
+      "-g",
+      "-O0",
+      "-Iprotocol",
+      "-Iinclude",
+      "-Isrc/gem/include",
+      "-o",
+      "build/usr/bin/yampen",
+      "src/gem/src/gem.c"
+    ],
+    "directory": "/home/winsped/Projects/yampen",
+    "output": "build/usr/bin/yampen"
   }
 ]

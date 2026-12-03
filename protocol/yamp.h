@@ -79,6 +79,10 @@ typedef struct{
 	YampUser* user;
 	char* codepoint;
 } YampReaction;
+typedef struct {
+	char uid[17];
+	char mid[17];
+} YampMention;
 struct YampMessage {
 	char id[16+1];
 	YampUser* author;
@@ -91,6 +95,8 @@ struct YampMessage {
 	int nReactions;
 	YampAttachment** attachments; // damn
 	int nAttachments;
+	YampMention** mentions;
+	int nMentions;
 };
 
 typedef struct {
@@ -186,7 +192,7 @@ int YAMPGCEdit(SSL* fd, char* gc_id, char* name, char* icon, void* callback,
 			   void* userdata);
 
 // messages
-int YAMPSendMessage(SSL* fd, char* where, YampMessage* msg, int nonce,
+int YAMPSendMessage(SSL* fd, char* where, YampMessage* msg, int MentionReply, int nonce,
 					void* callback);
 int YAMPGetMessageHistory(SSL* fd, char* channel, int limit, char* before,
 						  void* callback);

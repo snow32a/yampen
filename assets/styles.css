@@ -171,10 +171,18 @@ separator {
     background-color: #00000020;
 }
 .chat_area {
-    padding-left: 8px;
-    padding-right: 8px;
     padding-top: 8px;
     padding-bottom: 22px;
+}
+.mentioned {
+    border-left-style: solid;
+    border-left-width: 2px;
+    border-left-color: #f25858ff;
+    background: #f2585840;
+}
+.message_row {
+    padding-left: 8px;
+    padding-right: 8px;
 }
 
 .typing_indicator {

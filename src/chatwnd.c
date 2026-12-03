@@ -13,41 +13,9 @@
 #include <imwnd_parts.h>
 #include <pthread.h>
 #include <chat_msg_object.h>
+#include <gem.h>
 
 GListStore* chat_store;
-static gboolean chat_pinned = TRUE;
-
-static void chat_snap(void) {
-	guint n = g_list_model_get_n_items(G_LIST_MODEL(chat_store));
-	if (n)
-		gtk_list_view_scroll_to(GTK_LIST_VIEW(chatarea), n - 1,
-								GTK_LIST_SCROLL_NONE, NULL);
-}
-
-void OnChatWndGeoChanged(GObject* o, GParamSpec* p, gpointer d) {
-	if (chat_pinned)
-		chat_snap();
-}
-
-void OnChatValueChanged(GtkAdjustment* adj, gpointer d) {}
-
-
-static gboolean ChatAtBottom(void) {
-	GtkAdjustment* a =
-		gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(chatscroll));
-	return gtk_adjustment_get_value(a) >=
-		   gtk_adjustment_get_upper(a) - gtk_adjustment_get_page_size(a) - 4;
-}
-int ChatWndIsPinned(void) { return ChatAtBottom(); }
-
-static gboolean scroll_idle(gpointer d) {
-	guint n = g_list_model_get_n_items(G_LIST_MODEL(chat_store));
-	if (n)
-		gtk_list_view_scroll_to(GTK_LIST_VIEW(chatarea), n - 1,
-								GTK_LIST_SCROLL_NONE, NULL);
-	return G_SOURCE_REMOVE;
-}
-
 typedef struct {
 	char* where;
 	GtkWidget* EntryArea;
@@ -360,6 +328,13 @@ void PushAttachments(GtkWidget* msgvbox, YampMessage* msg) {
 		}
 	}
 }
+gboolean ChatView_ScrollBottom(gpointer data) {
+	gtk_list_view_scroll_to(GTK_LIST_VIEW(data),
+							g_list_model_get_n_items(G_LIST_MODEL(chat_store)) -
+								1,
+							GTK_LIST_SCROLL_FOCUS, NULL);
+	return G_SOURCE_REMOVE;
+}
 void PushChannelBanner(GtkWidget* chatarea, YampChannel* channel) {
 	char* title = NULL;
 	char* body = NULL;
@@ -551,53 +526,6 @@ void MsgContextMenuCB(GtkListBox* lbox, GtkListBoxRow* lrow, void* data) {
 	}
 	gtk_popover_popdown(popover);
 }
-// easymenus should be a lib later this is so nice to use
-#define EASYMENUS_ITEM_NORMAL 0
-#define EASYMENUS_ITEM_SEPARATOR 1
-typedef struct {
-	void* idx;
-	char* icon;
-	char* lbl;
-	int type;
-} EasyMenuItem;
-typedef struct {
-	GtkListBox* lbox;
-} EasyMenu;
-void EasyMenus_Insert(EasyMenu* menu, EasyMenuItem* item) {
-	switch (item->type) {
-	case EASYMENUS_ITEM_NORMAL: {
-		GtkWidget* row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-
-		if (item->icon) {
-			GtkWidget* icon = gtk_image_new_from_icon_name(item->icon);
-			gtk_image_set_pixel_size(GTK_IMAGE(icon), 16);
-			gtk_box_append(GTK_BOX(row), icon);
-		} else {
-			GtkWidget* spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-			gtk_widget_set_size_request(spacer, 16, -1);
-			gtk_box_append(GTK_BOX(row), spacer);
-		}
-		GtkWidget* lbl = gtk_label_new(item->lbl);
-		gtk_label_set_xalign(GTK_LABEL(lbl), 0.0);
-		gtk_box_append(GTK_BOX(row), lbl);
-		gtk_list_box_append(GTK_LIST_BOX(menu->lbox), row);
-		gtk_widget_add_css_class(gtk_widget_get_parent(row), "menu_listboxrow");
-		g_object_set_data(G_OBJECT(gtk_widget_get_parent(row)), "idx",
-						  item->idx);
-		break;
-	}
-	case EASYMENUS_ITEM_SEPARATOR: {
-		GtkWidget* hr = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
-		gtk_list_box_append(GTK_LIST_BOX(menu->lbox), hr);
-		gtk_widget_set_can_target(gtk_widget_get_parent(hr), FALSE);
-		gtk_list_box_row_set_selectable(
-			GTK_LIST_BOX_ROW(gtk_widget_get_parent(hr)), FALSE);
-		gtk_list_box_row_set_activatable(
-			GTK_LIST_BOX_ROW(gtk_widget_get_parent(hr)), FALSE);
-		break;
-	}
-	}
-}
 void HandleMsgContextMenu(GtkGestureClick* gesture, int n_press, double x,
 						  double y, gpointer user_data) {
 	GtkWidget* row =
@@ -614,34 +542,34 @@ void HandleMsgContextMenu(GtkGestureClick* gesture, int n_press, double x,
 	gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
 	gtk_list_box_set_activate_on_single_click(GTK_LIST_BOX(list), TRUE);
 
-	EasyMenu menu = {.lbox = GTK_LIST_BOX(list)};
-	EasyMenus_Insert(&menu,
-					 &(EasyMenuItem){.idx = (void*)0,
+	GemMenu menu = {.lbox = GTK_LIST_BOX(list)};
+	gem_insert_item(&menu,
+					 &(GemMenuItem){.idx = (void*)0,
 									 .icon = "mail-reply-sender-symbolic",
 									 .lbl = "Reply",
-									 .type = EASYMENUS_ITEM_NORMAL});
-	EasyMenus_Insert(&menu, &(EasyMenuItem){.idx = (void*)1,
+									 .type = GEM_ITEM_NORMAL});
+	gem_insert_item(&menu, &(GemMenuItem){.idx = (void*)1,
 											.icon = "text-x-generic-symbolic",
 											.lbl = "Copy Text",
-											.type = EASYMENUS_ITEM_NORMAL});
+											.type = GEM_ITEM_NORMAL});
 	if (own) {
-		EasyMenus_Insert(&menu,
-						 &(EasyMenuItem){.idx = (void*)2,
+		gem_insert_item(&menu,
+						 &(GemMenuItem){.idx = (void*)2,
 										 .icon = "document-edit-symbolic",
 										 .lbl = "Edit Message",
-										 .type = EASYMENUS_ITEM_NORMAL});
-		EasyMenus_Insert(&menu,
-						 &(EasyMenuItem){.type = EASYMENUS_ITEM_SEPARATOR});
-		EasyMenus_Insert(&menu, &(EasyMenuItem){.idx = (void*)3,
+										 .type = GEM_ITEM_NORMAL});
+		gem_insert_item(&menu,
+						 &(GemMenuItem){.type = GEM_ITEM_SEPARATOR});
+		gem_insert_item(&menu, &(GemMenuItem){.idx = (void*)3,
 												.icon = "edit-delete-symbolic",
 												.lbl = "Delete Message",
-												.type = EASYMENUS_ITEM_NORMAL});
+												.type = GEM_ITEM_NORMAL});
 	}
-	EasyMenus_Insert(&menu, &(EasyMenuItem){.type = EASYMENUS_ITEM_SEPARATOR});
-	EasyMenus_Insert(&menu, &(EasyMenuItem){.idx = (void*)4,
+	gem_insert_item(&menu, &(GemMenuItem){.type = GEM_ITEM_SEPARATOR});
+	gem_insert_item(&menu, &(GemMenuItem){.idx = (void*)4,
 											.icon = "text-x-generic-symbolic",
 											.lbl = "Copy ID",
-											.type = EASYMENUS_ITEM_NORMAL});
+											.type = GEM_ITEM_NORMAL});
 
 	gtk_popover_set_child(GTK_POPOVER(pop), list);
 
@@ -696,55 +624,8 @@ void DrawReplyCurve(GtkDrawingArea* area, cairo_t* cr, int width, int height,
 
 	cairo_stroke(cr);
 }
-static struct {
-	double value;
-	gboolean bottom;
-	int frames;
-	guint tick;
-} keep;
-
-static gboolean KeepTick(GtkWidget* w, GdkFrameClock* fc, gpointer d) {
-	GtkAdjustment* a =
-		gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(chatscroll));
-	double max =
-		MAX(0.0, gtk_adjustment_get_upper(a) - gtk_adjustment_get_page_size(a));
-	double want = keep.bottom ? max : CLAMP(keep.value, 0.0, max);
-	if (fabs(gtk_adjustment_get_value(a) - want) > 0.5)
-		gtk_adjustment_set_value(a, want);
-	if (--keep.frames > 0)
-		return G_SOURCE_CONTINUE;
-	keep.tick = 0;
-	return G_SOURCE_REMOVE;
-}
-
-static void KeepStart(gboolean bottom) {
-	GtkAdjustment* a =
-		gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(chatscroll));
-	if (!keep.tick) {
-		keep.bottom = bottom;
-		keep.value = gtk_adjustment_get_value(a);
-		keep.tick =
-			gtk_widget_add_tick_callback(chatarea, KeepTick, NULL, NULL);
-	} else if (bottom) {
-		keep.bottom = TRUE; // once pinned, stay pinned for this burst
-	}
-	keep.frames = 300;
-}
-void OnClockLayout(GdkFrameClock* fc, gpointer d) {
-	if (!keep.tick)
-		return;
-	GtkAdjustment* a =
-		gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(chatscroll));
-	double max =
-		MAX(0.0, gtk_adjustment_get_upper(a) - gtk_adjustment_get_page_size(a));
-	double want = keep.bottom ? max : CLAMP(keep.value, 0.0, max);
-	if (fabs(gtk_adjustment_get_value(a) - want) > 0.5)
-		gtk_adjustment_set_value(a, want);
-}
 void OnChatStoreChanged(GListModel* m, guint pos, guint removed, guint added,
 						gpointer d) {}
-
-void ScrollChatToBottom(void) { KeepStart(TRUE); }
 
 void DeleteUIMessage(GtkWidget* chatscroll_, GtkWidget* chatarea_, char* id) {
 	guint n = g_list_model_get_n_items(G_LIST_MODEL(chat_store));
@@ -761,21 +642,20 @@ void DeleteUIMessage(GtkWidget* chatscroll_, GtkWidget* chatarea_, char* id) {
 	}
 }
 void PushUISystemRow(const char* markup) {
-	gboolean stick = ChatAtBottom(); // check before append
 	YampenChatMsgObject* o = yampen_chat_msg_object_new_system(markup);
 	g_list_store_append(chat_store, o);
 	g_object_unref(o);
-	if (stick)
-		ScrollChatToBottom();
+}
+void ChatView_AdjustmentChanged(GObject* object, GParamSpec* pspec,
+								gpointer data) {
+	g_idle_add_full(G_PRIORITY_LOW, G_SOURCE_FUNC(ChatView_ScrollBottom),
+					chatarea, NULL);
 }
 void PushUIMessage(GtkWidget* chatscroll, GtkWidget* chatarea, YampMessage* msg,
-				   int silhouette, int nonce) {
-	YampenChatMsgObject* o = yampen_chat_msg_object_new(msg, silhouette, nonce);
+				   int silhouette, int mentioned, int nonce) {
+	YampenChatMsgObject* o = yampen_chat_msg_object_new(msg, silhouette, mentioned, nonce);
 	g_list_store_append(chat_store, o);
 	g_object_unref(o);
-	gboolean stick = ChatAtBottom();
-	if (stick)
-		ScrollChatToBottom();
 }
 typedef struct {
 	GtkWidget* outer_vbox;
@@ -803,6 +683,7 @@ void ChatView_Setup(GtkSignalListItemFactory* f, GtkListItem* li, gpointer d) {
 	RowWidgets* rw = g_new0(RowWidgets, 1);
 
 	rw->outer_vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_widget_add_css_class(rw->outer_vbox, "message_row");
 
 	rw->reply_curve = gtk_drawing_area_new();
 
@@ -909,7 +790,7 @@ int ChatView_ResolveSilhouette(int nonce, YampMessage* msg) {
 		g_object_unref(obj);
 		if (match) {
 			YampenChatMsgObject* repl =
-				yampen_chat_msg_object_new(msg, 0, nonce);
+				yampen_chat_msg_object_new(msg, 0, 0, nonce);
 			g_list_store_splice(chat_store, i, 1, (gpointer*)&repl, 1);
 			g_object_unref(repl);
 			return 1;
@@ -924,7 +805,13 @@ void ChatView_Bind(GtkSignalListItemFactory* f, GtkListItem* li, gpointer d) {
 	YampMessage* msg = yampen_chat_msg_object_get_msg(obj);
 	RowWidgets* rw = g_object_get_data(G_OBJECT(root), "rw");
 	YampenRowKind kind = yampen_chat_msg_object_get_kind(obj);
+	int mentioned = yampen_chat_msg_object_is_mentioned(obj);
 
+	if(mentioned){
+		gtk_widget_add_css_class(rw->outer_vbox, "mentioned");
+	} else {
+		gtk_widget_remove_css_class(rw->outer_vbox, "mentioned");
+	}
 	gtk_widget_set_visible(rw->msgbox, kind == YAMPEN_ROW_MESSAGE);
 	gtk_widget_set_visible(rw->sys_label, kind == YAMPEN_ROW_SYSTEM);
 	gtk_widget_set_visible(rw->banner_box, kind == YAMPEN_ROW_BANNER);
