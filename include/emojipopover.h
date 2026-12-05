@@ -20,3 +20,4 @@ int EmojiPopulate(EmojiPayload *payload, const char *query);
 char *EmojiQuery(EmojiPayload *payload);
 void EmojiUpdate(EmojiPayload *payload);
 void EmojiInit(EmojiPayload *payload, GtkTextView *tv);
+int EmojiTryComplete(EmojiPayload* payload);

@@ -14,6 +14,7 @@
 #define MARKDOWN_H3 (1<<13)
 #define MARKDOWN_EMOJI (1<<14)
 #define MARKDOWN_SPOILER (1<<15)
+#define MARKDOWN_MENTION (1<<16)
 typedef struct RMarkdownElement {
 	unsigned long long type;
 	char *content;

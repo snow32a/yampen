@@ -966,7 +966,9 @@ void* YAMPRecvLoop(void* fd) {
 	char* payload;
 	while (1) {
 		if (TLSYAMPRecv(fd, &payload, &len)) {
-			printf("%s\n",payload);
+			#ifdef YAMP_DEBUG_NET
+				printf("[YAMP/net/srv_response] %s\n",payload);
+			#endif
 			cJSON* srvr = cJSON_Parse(payload);
 			cJSON* type = cJSON_GetObjectItem(srvr, "type");
 			int reqid =

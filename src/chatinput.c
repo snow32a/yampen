@@ -190,6 +190,11 @@ int EntryKeyHandler(GtkEventControllerKey* controller, guint keyval,
 		if (!emoji->popover)
 			EmojiInit(emoji, tv);
 
+		if (emoji->mark) {
+			if (EmojiTryComplete(emoji))
+				return GDK_EVENT_STOP;
+		}
+
 		EmojiClose(emoji);
 
 		GtkTextIter it;
@@ -207,6 +212,9 @@ int EntryKeyHandler(GtkEventControllerKey* controller, guint keyval,
 		if (ok)
 			emoji->mark = gtk_text_buffer_create_mark(buf, NULL, &it, TRUE);
 
+		return FALSE;
+	} else if (keyval == GDK_KEY_at) {
+		printf("AT\n");
 		return FALSE;
 	} else if (emoji->count > 0 &&
 			   (keyval == GDK_KEY_Down || keyval == GDK_KEY_KP_Down ||

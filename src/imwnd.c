@@ -655,6 +655,12 @@ void on_dms_btn_clicked(GtkButton* btn, gpointer user_data) {
 						 NULL);
 		gtk_list_box_append(GTK_LIST_BOX(toptabs), friendstab);
 		gtk_box_append(GTK_BOX(ChannelSidebar), toptabs);
+
+
+		GtkWidget* hr = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+		gtk_box_append(GTK_BOX(ChannelSidebar), hr);
+
+		
 		GtkWidget* dmheader_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
 		gtk_widget_add_css_class(dmheader_row, "channel-category");
 
@@ -1202,18 +1208,19 @@ static gboolean receive_im_main_thread(gpointer user_data) {
 		}
 
 		TypingRemove(usr->id);
-		if (payload->nonce == -1 ||
-			!ChatView_ResolveSilhouette(payload->nonce, payload->msg)) {
-			int mentioned = 0;
-			for (int i = 0; i < payload->msg->nMentions; i++) {
-				if (strcmp(payload->msg->mentions[i]->uid, curUserID) == 0) {
-					// if we add suppressing/muting mentions, do its checks here
-					mentioned = 1;
-					break;
-				}
+		int mentioned = 0;
+		for (int i = 0; i < payload->msg->nMentions; i++) {
+			if (strcmp(payload->msg->mentions[i]->uid, curUserID) == 0) {
+				// if we add suppressing/muting mentions, do its checks here
+				mentioned = 1;
+				break;
 			}
+		}
+		if (payload->nonce == -1) {
 			PushUIMessage(chatscroll, chatarea, payload->msg, 0, mentioned,
 						  payload->nonce);
+		} else {
+			ChatView_ResolveSilhouette(payload->nonce, payload->msg,mentioned);
 		}
 	} else {
 		GtkWidget* notifcontent = gtk_label_new(payload->msg->content);
@@ -1249,7 +1256,8 @@ gboolean HistoryLoadedMainThread(HistoryLoadPayload* payload) {
 		int mentioned = 0;
 		for (int i = 0; i < payload->msgs[i]->nMentions; i++) {
 			if (strcmp(payload->msgs[i]->mentions[i]->uid, curUserID) == 0) {
-				// if we add suppressing/muting mentions, do its checks here too, maybe even make a helper to check
+				// if we add suppressing/muting mentions, do its checks here
+				// too, maybe even make a helper to check
 				mentioned = 1;
 				break;
 			}

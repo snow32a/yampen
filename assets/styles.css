@@ -67,11 +67,6 @@ separator {
     color: #404040;
 }
 
-.button.emoji-sel {
-    background-color: #f25858ff;
-    color: #404040;
-}
-
 .h1 {
     font-size: 2em;
     font-weight: bold;
@@ -205,4 +200,13 @@ separator {
 .menu_listboxrow:hover{
     background-color: @theme_selected_bg_color;
     color: #ffffff;
+}
+.mention {
+    color: rgb(240, 146, 146);
+    background: #f2585840;
+    padding:4px;
+    border-radius:4px;
+}
+.emoji-sel {
+    background-color: #ffffff40;
 }

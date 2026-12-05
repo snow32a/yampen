@@ -6,7 +6,7 @@
 #include "gtk/gtk.h"
 #include <hashtables.h>
 #include <yamp.h>
-#include <message.h>
+#include <markdown.h>
 #include <curl/curl.h>
 #include <chatwnd.h>
 #include <imwnd.h>
@@ -67,16 +67,6 @@ int IsImageContentType(const char* ct) {
 	return strncmp(ct, "image/gif", 9) == 0 ||
 		   strncmp(ct, "image/png", 9) == 0 ||
 		   strncmp(ct, "image/jpeg", 10) == 0;
-}
-typedef struct {
-	GtkWidget* root;
-	GtkWidget* line;
-} MdCtx;
-
-void MdNewLine(MdCtx* ctx) {
-	ctx->line = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-	gtk_widget_set_halign(ctx->line, GTK_ALIGN_START);
-	gtk_box_append(GTK_BOX(ctx->root), ctx->line);
 }
 typedef struct {
 	char* url;
@@ -374,91 +364,199 @@ void PushChannelBanner(GtkWidget* chatarea, YampChannel* channel) {
 	g_free(title);
 	g_free(body);
 }
-void FillContentBox(MdCtx* ctx, MarkdownElement* tree, int inheritedStyle) {
-	for (int i = 0; i < tree->nChildren; i++) {
-		MarkdownElement* child = tree->children[i];
-		if (child->type == MARKDOWN_EMOJI) {
-			char* emoji_codepoint = GetUTF8Codepoints(child->content);
-			char filename_str[44 + strlen(emoji_codepoint) + 1];
-			sprintf(filename_str,
-					"/org/yampen/assets/twemoji/assets/72x72/%s.png",
-					emoji_codepoint);
-			GtkWidget* img = gtk_image_new_from_resource(filename_str);
-			gtk_image_set_pixel_size(GTK_IMAGE(img),
-									 tree->nChildren - 1 ? 22 : 48);
-			free(emoji_codepoint);
-			gtk_box_append(GTK_BOX(ctx->line), img);
-			continue;
-		}
-		if (child->type == MARKDOWN_CODEBLOCK) {
-			MdNewLine(ctx);
-			GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-			GtkWidget* lbl = gtk_label_new(child->content);
-			gtk_box_append(GTK_BOX(box), lbl);
-			gtk_widget_add_css_class(lbl, "monospace");
-			gtk_widget_add_css_class(lbl, "inline-code");
-			GtkWidget* srcinfo = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-			gtk_box_append(GTK_BOX(srcinfo), gtk_label_new("Source Block"));
-			gtk_box_append(GTK_BOX(ctx->line), box);
-			MdNewLine(ctx);
-			continue;
-		}
-		GtkWidget* lbl = gtk_label_new(child->content);
-		int ChildStyle = inheritedStyle | child->type;
-		int block = 0;
-		if (ChildStyle & MARKDOWN_BOLD) {
-			gtk_widget_add_css_class(lbl, "bold");
-		}
-		if (ChildStyle & MARKDOWN_ITALIC) {
-			gtk_widget_add_css_class(lbl, "italic");
-		}
-		if (ChildStyle & MARKDOWN_H1) {
-			gtk_widget_add_css_class(lbl, "h1");
-			block = 1;
-		}
-		if (ChildStyle & MARKDOWN_H2) {
-			gtk_widget_add_css_class(lbl, "h2");
-			block = 1;
-		}
-		if (ChildStyle & MARKDOWN_H3) {
-			gtk_widget_add_css_class(lbl, "h3");
-			block = 1;
-		}
-		if (ChildStyle & MARKDOWN_UNDERLINE) {
-			gtk_widget_add_css_class(lbl, "underline");
-		}
-		if (ChildStyle & MARKDOWN_STRIKE) {
-			gtk_widget_add_css_class(lbl, "strike");
-		}
-		if (ChildStyle & MARKDOWN_SPOILER) {
-			gtk_widget_add_css_class(lbl,
-									 "spoiler"); // TODO add gestures here so it
-												 // shows when its clicked
-		}
-		if (ChildStyle & MARKDOWN_CODE) {
-			gtk_widget_add_css_class(lbl, "monospace");
-			gtk_widget_add_css_class(lbl, "inline-code");
-		}
-		gtk_box_append(GTK_BOX(ctx->line), lbl);
-		if (child->nChildren) {
-			FillContentBox(ctx, child, ChildStyle);
-		}
-		if (block) {
-			MdNewLine(ctx);
+typedef struct {
+	GtkTextBuffer* buf;
+	GtkWidget* view;
+} MdCtx;
+
+static void MdSetupTags(GtkTextBuffer* b) {
+	gtk_text_buffer_create_tag(b, "bold", "weight", PANGO_WEIGHT_BOLD, NULL);
+	gtk_text_buffer_create_tag(b, "italic", "style", PANGO_STYLE_ITALIC, NULL);
+	gtk_text_buffer_create_tag(b, "underline", "underline",
+							   PANGO_UNDERLINE_SINGLE, NULL);
+	gtk_text_buffer_create_tag(b, "strike", "strikethrough", TRUE, NULL);
+	gtk_text_buffer_create_tag(b, "h1", "scale", 2.0, "weight",
+							   PANGO_WEIGHT_BOLD, NULL);
+	gtk_text_buffer_create_tag(b, "h2", "scale", 1.5, "weight",
+							   PANGO_WEIGHT_BOLD, NULL);
+	gtk_text_buffer_create_tag(b, "h3", "scale", 1.37, "weight",
+							   PANGO_WEIGHT_BOLD, NULL);
+	gtk_text_buffer_create_tag(b, "code", "family", "monospace", "background",
+							   "#2b2b2b", NULL);
+	gtk_text_buffer_create_tag(b, "codeblock", "family", "monospace",
+							   "paragraph-background", "#2b2b2b", "left-margin",
+							   8, "right-margin", 8, NULL);
+	gtk_text_buffer_create_tag(b, "spoiler", "foreground", "#444", "background",
+							   "#444", NULL);
+	gtk_text_buffer_create_tag(b, "emoji", "rise", 0, NULL);
+	gtk_text_buffer_create_tag(b, "link", "underline",
+							   PANGO_UNDERLINE_SINGLE, "foreground", "#2277d3", NULL);
+}
+
+static void MdApply(GtkTextBuffer* b, const char* tag, int start_off) {
+	GtkTextIter s, e;
+	gtk_text_buffer_get_iter_at_offset(b, &s, start_off);
+	gtk_text_buffer_get_end_iter(b, &e);
+	gtk_text_buffer_apply_tag_by_name(b, tag, &s, &e);
+}
+
+static void MdAppend(GtkTextBuffer* b, const char* s) {
+	GtkTextIter e;
+	gtk_text_buffer_get_end_iter(b, &e);
+	gtk_text_buffer_insert(b, &e, s, -1);
+}
+static void MdInsertMention(MdCtx* ctx, const char* name, const char* userid) {
+	GtkTextIter it;
+	gtk_text_buffer_get_end_iter(ctx->buf, &it);
+	GtkTextChildAnchor* a = gtk_text_buffer_create_child_anchor(ctx->buf, &it);
+
+	char* t = g_strdup_printf("@%s", name);
+	GtkWidget* pill = gtk_label_new(t);
+	g_free(t);
+	gtk_widget_add_css_class(pill, "mention");
+	gtk_widget_set_valign(pill, GTK_ALIGN_BASELINE_FILL);
+
+	if (userid) {
+		GtkGesture* g = gtk_gesture_click_new();
+		gtk_widget_add_controller(pill, GTK_EVENT_CONTROLLER(g));
+		gtk_widget_set_cursor_from_name(pill, "pointer");
+	}
+	gtk_text_view_add_child_at_anchor(GTK_TEXT_VIEW(ctx->view), pill, a);
+}
+static void OnTextViewCopy(GtkTextView* tv, gpointer data) {
+	GtkTextBuffer* b = gtk_text_view_get_buffer(tv);
+	GtkTextIter s, e;
+	if (!gtk_text_buffer_get_selection_bounds(b, &s, &e))
+		return;
+
+	GString* out = g_string_new(NULL);
+	for (GtkTextIter i = s; !gtk_text_iter_equal(&i, &e);
+		 gtk_text_iter_forward_char(&i)) {
+		GdkPaintable* p = gtk_text_iter_get_paintable(&i);
+		if (p) {
+			const char* t = g_object_get_data(G_OBJECT(p), "emoji-text");
+			if (t)
+				g_string_append(out, t);
+		} else if (gtk_text_iter_get_child_anchor(&i)) {
+			// mention
+		} else {
+			g_string_append_unichar(out, gtk_text_iter_get_char(&i));
 		}
 	}
-}
-GtkWidget* BuildMarkdownMessageWidget(const char* content) {
-	MarkdownElement* tree = ParseMarkdownStr(content);
 
-	MdCtx ctx;
-	ctx.root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-	gtk_widget_set_halign(ctx.root, GTK_ALIGN_START);
-	MdNewLine(&ctx);
-	FillContentBox(&ctx, tree, MARKDOWN_TEXT);
+	gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(tv)), out->str);
+	g_string_free(out, TRUE);
+	g_signal_stop_emission_by_name(tv, "copy-clipboard");
+}
+void FillContentBox(MdCtx* ctx, MarkdownElement* tree, int inheritedStyle) {
+	GtkTextBuffer* b = ctx->buf;
+	for (int i = 0; i < tree->nChildren; i++) {
+		MarkdownElement* child = tree->children[i];
+		int own_block =
+			(child->type == MARKDOWN_H1 || child->type == MARKDOWN_H2 ||
+			 child->type == MARKDOWN_H3);
+
+		if (child->type == MARKDOWN_EMOJI) {
+			char* cp = GetUTF8Codepoints(child->content);
+			char path[44 + strlen(cp) + 1];
+			sprintf(path, "/org/yampen/assets/twemoji/assets/72x72/%s.png", cp);
+			free(cp);
+			int px = tree->nChildren - 1 ? 22 : 48;
+			GdkPixbuf* pb =
+				gdk_pixbuf_new_from_resource_at_scale(path, px, px, TRUE, NULL);
+			if (pb) {
+				GdkTexture* tex = gdk_texture_new_for_pixbuf(pb);
+				g_object_set_data_full(G_OBJECT(tex), "emoji-text",
+									   g_strdup(child->content), g_free);
+				GtkTextIter e;
+				gtk_text_buffer_get_end_iter(b, &e);
+				int off = gtk_text_iter_get_offset(&e);
+
+				gtk_text_buffer_insert_paintable(b, &e, GDK_PAINTABLE(tex));
+
+				GtkTextTag* tag = gtk_text_tag_table_lookup(
+					gtk_text_buffer_get_tag_table(b), "emoji");
+				g_object_set(tag, "rise", -(int)(px * 0.2 * PANGO_SCALE), NULL);
+
+				GtkTextIter s, e2;
+				gtk_text_buffer_get_iter_at_offset(b, &s, off);
+				gtk_text_buffer_get_iter_at_offset(b, &e2, off + 1);
+				gtk_text_buffer_apply_tag(b, tag, &s, &e2);
+
+				g_object_unref(tex);
+				g_object_unref(pb);
+			}
+			continue;
+		}
+
+		if (child->type == MARKDOWN_CODEBLOCK) {
+			int start = gtk_text_buffer_get_char_count(b);
+			MdAppend(b, "\n");
+			start = gtk_text_buffer_get_char_count(b);
+			MdAppend(b, child->content);
+			MdAppend(b, "\n");
+			MdApply(b, "codeblock", start);
+			continue;
+		}
+		if (child->type == MARKDOWN_MENTION) {
+			YampUser* usr = GetUserObject(child->content);
+			char* dpyname =
+				usr ? (usr->displayname ? usr->displayname : usr->username)
+					: "Unmapped User";
+			MdInsertMention(ctx, dpyname, usr ? usr->id : NULL);
+			continue;
+		}
+
+		int style = inheritedStyle | child->type;
+		int start = gtk_text_buffer_get_char_count(b);
+		if((child->type != MARKDOWN_LINK)){
+			MdAppend(b, child->content);
+		}
+
+		if (style & MARKDOWN_BOLD)
+			MdApply(b, "bold", start);
+		if (style & MARKDOWN_ITALIC)
+			MdApply(b, "italic", start);
+		if (style & MARKDOWN_UNDERLINE)
+			MdApply(b, "underline", start);
+		if (style & MARKDOWN_STRIKE)
+			MdApply(b, "strike", start);
+		if (style & MARKDOWN_SPOILER)
+			MdApply(b, "spoiler", start);
+		if (style & MARKDOWN_CODE)
+			MdApply(b, "code", start);
+		if (style & MARKDOWN_LINK)
+			MdApply(b, "link", start);
+		int block = 0;
+		if (style & MARKDOWN_H1) {
+			MdApply(b, "h1", start);
+			block = 1;
+		}
+		if (style & MARKDOWN_H2) {
+			MdApply(b, "h2", start);
+			block = 1;
+		}
+		if (style & MARKDOWN_H3) {
+			MdApply(b, "h3", start);
+			block = 1;
+		}
+
+		if (child->nChildren)
+			FillContentBox(ctx, child, style);
+		if (own_block)
+			MdAppend(b, "\n");
+	}
+}
+void BuildMarkdownMessageWidget(MdCtx* ctx, const char* content) {
+	MarkdownElement* tree = ParseMarkdownStr(content);
+	FillContentBox(ctx, tree, MARKDOWN_TEXT);
 	FreeMarkdownTree(tree);
 
-	return ctx.root;
+	GtkTextIter s, e;
+	gtk_text_buffer_get_end_iter(ctx->buf, &e);
+	s = e;
+	if (gtk_text_iter_backward_char(&s) && gtk_text_iter_get_char(&s) == '\n')
+		gtk_text_buffer_delete(ctx->buf, &s, &e);
 }
 
 void ChatAreaSizeChanged(GtkWidget* widget, GParamSpec* pspec, gpointer data) {
@@ -543,33 +641,30 @@ void HandleMsgContextMenu(GtkGestureClick* gesture, int n_press, double x,
 	gtk_list_box_set_activate_on_single_click(GTK_LIST_BOX(list), TRUE);
 
 	GemMenu menu = {.lbox = GTK_LIST_BOX(list)};
-	gem_insert_item(&menu,
-					 &(GemMenuItem){.idx = (void*)0,
-									 .icon = "mail-reply-sender-symbolic",
-									 .lbl = "Reply",
-									 .type = GEM_ITEM_NORMAL});
+	gem_insert_item(&menu, &(GemMenuItem){.idx = (void*)0,
+										  .icon = "mail-reply-sender-symbolic",
+										  .lbl = "Reply",
+										  .type = GEM_ITEM_NORMAL});
 	gem_insert_item(&menu, &(GemMenuItem){.idx = (void*)1,
-											.icon = "text-x-generic-symbolic",
-											.lbl = "Copy Text",
-											.type = GEM_ITEM_NORMAL});
+										  .icon = "text-x-generic-symbolic",
+										  .lbl = "Copy Text",
+										  .type = GEM_ITEM_NORMAL});
 	if (own) {
-		gem_insert_item(&menu,
-						 &(GemMenuItem){.idx = (void*)2,
-										 .icon = "document-edit-symbolic",
-										 .lbl = "Edit Message",
-										 .type = GEM_ITEM_NORMAL});
-		gem_insert_item(&menu,
-						 &(GemMenuItem){.type = GEM_ITEM_SEPARATOR});
+		gem_insert_item(&menu, &(GemMenuItem){.idx = (void*)2,
+											  .icon = "document-edit-symbolic",
+											  .lbl = "Edit Message",
+											  .type = GEM_ITEM_NORMAL});
+		gem_insert_item(&menu, &(GemMenuItem){.type = GEM_ITEM_SEPARATOR});
 		gem_insert_item(&menu, &(GemMenuItem){.idx = (void*)3,
-												.icon = "edit-delete-symbolic",
-												.lbl = "Delete Message",
-												.type = GEM_ITEM_NORMAL});
+											  .icon = "edit-delete-symbolic",
+											  .lbl = "Delete Message",
+											  .type = GEM_ITEM_NORMAL});
 	}
 	gem_insert_item(&menu, &(GemMenuItem){.type = GEM_ITEM_SEPARATOR});
 	gem_insert_item(&menu, &(GemMenuItem){.idx = (void*)4,
-											.icon = "text-x-generic-symbolic",
-											.lbl = "Copy ID",
-											.type = GEM_ITEM_NORMAL});
+										  .icon = "text-x-generic-symbolic",
+										  .lbl = "Copy ID",
+										  .type = GEM_ITEM_NORMAL});
 
 	gtk_popover_set_child(GTK_POPOVER(pop), list);
 
@@ -653,17 +748,20 @@ void ChatView_AdjustmentChanged(GObject* object, GParamSpec* pspec,
 }
 void PushUIMessage(GtkWidget* chatscroll, GtkWidget* chatarea, YampMessage* msg,
 				   int silhouette, int mentioned, int nonce) {
-	YampenChatMsgObject* o = yampen_chat_msg_object_new(msg, silhouette, mentioned, nonce);
+	YampenChatMsgObject* o =
+		yampen_chat_msg_object_new(msg, silhouette, mentioned, nonce);
 	g_list_store_append(chat_store, o);
 	g_object_unref(o);
 }
 typedef struct {
 	GtkWidget* outer_vbox;
-	GtkWidget* avatar; // GtkImage
-	GtkWidget* header; // authorrow box (name + time), hidden when grouped
-	GtkWidget* name;   // GtkLabel
-	GtkWidget* time;   // GtkLabel
-	GtkWidget* body;   // vbox, message content + attachments go in here
+	GtkWidget* avatar;	// GtkImage
+	GtkWidget* header;	// authorrow box (name + time), hidden when grouped
+	GtkWidget* name;	// GtkLabel
+	GtkWidget* time;	// GtkLabel
+	GtkWidget* body;	// vbox, message content + attachments go in here
+	GtkWidget* content; // textview
+	MdCtx ctx;
 	GtkWidget* spacer; // 42px box shown instead of avatar when grouped
 
 	GtkWidget* reply_curve;
@@ -735,9 +833,28 @@ void ChatView_Setup(GtkSignalListItemFactory* f, GtkListItem* li, gpointer d) {
 	gtk_widget_set_opacity(rw->time, 0.5);
 	gtk_box_append(GTK_BOX(rw->header), rw->name);
 	gtk_box_append(GTK_BOX(rw->header), rw->time);
+
 	rw->body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 	gtk_box_append(GTK_BOX(col), rw->header);
 	gtk_box_append(GTK_BOX(col), rw->body);
+
+	rw->content = gtk_text_view_new();
+	g_signal_connect(rw->content, "copy-clipboard", G_CALLBACK(OnTextViewCopy),
+					 NULL);
+	gtk_text_view_set_editable(GTK_TEXT_VIEW(rw->content), FALSE);
+	gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(rw->content), FALSE);
+	gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(rw->content), GTK_WRAP_NONE);
+	rw->ctx = (MdCtx){gtk_text_view_get_buffer(GTK_TEXT_VIEW(rw->content)),
+					  rw->content};
+	MdSetupTags(rw->ctx.buf);
+	gtk_widget_add_css_class(rw->content, "section");
+	gtk_box_append(GTK_BOX(rw->body), rw->content);
+	gtk_widget_set_hexpand(col, TRUE);
+	gtk_widget_set_hexpand(rw->body, TRUE);
+	gtk_widget_set_hexpand(rw->content, TRUE);
+	gtk_widget_set_halign(rw->content, GTK_ALIGN_START);
+
+
 
 	gtk_box_append(GTK_BOX(rw->msgbox), rw->avatar);
 	gtk_box_append(GTK_BOX(rw->msgbox), rw->spacer);
@@ -773,6 +890,7 @@ void ChatView_Setup(GtkSignalListItemFactory* f, GtkListItem* li, gpointer d) {
 
 	g_object_set_data_full(G_OBJECT(rw->outer_vbox), "rw", rw, g_free);
 	gtk_list_item_set_child(li, rw->outer_vbox);
+	gtk_list_item_set_focusable(li, FALSE);
 	GtkGesture* gesture = gtk_gesture_click_new();
 
 	gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(gesture), 3);
@@ -781,7 +899,7 @@ void ChatView_Setup(GtkSignalListItemFactory* f, GtkListItem* li, gpointer d) {
 	gtk_widget_add_controller(GTK_WIDGET(rw->outer_vbox),
 							  GTK_EVENT_CONTROLLER(gesture));
 }
-int ChatView_ResolveSilhouette(int nonce, YampMessage* msg) {
+int ChatView_ResolveSilhouette(int nonce, YampMessage* msg, int mentioned) {
 	guint n = g_list_model_get_n_items(G_LIST_MODEL(chat_store));
 	for (guint i = 0; i < n; i++) {
 		YampenChatMsgObject* obj =
@@ -790,13 +908,46 @@ int ChatView_ResolveSilhouette(int nonce, YampMessage* msg) {
 		g_object_unref(obj);
 		if (match) {
 			YampenChatMsgObject* repl =
-				yampen_chat_msg_object_new(msg, 0, 0, nonce);
+				yampen_chat_msg_object_new(msg, 0, mentioned, nonce);
 			g_list_store_splice(chat_store, i, 1, (gpointer*)&repl, 1);
 			g_object_unref(repl);
 			return 1;
 		}
 	}
 	return 0;
+}
+void ChatView_SizeTextView(GtkWidget* tv, int maxw) {
+	GtkTextView* view = GTK_TEXT_VIEW(tv);
+	GtkTextBuffer* buf = gtk_text_view_get_buffer(view);
+
+	gtk_text_view_set_wrap_mode(view, GTK_WRAP_NONE);
+	gtk_widget_set_size_request(tv, -1, -1);
+
+	int content_w = 0;
+	GtkTextIter it;
+	gtk_text_buffer_get_start_iter(buf, &it);
+	do {
+		if (!gtk_text_iter_ends_line(&it))
+			gtk_text_iter_forward_to_line_end(&it);
+		GdkRectangle r;
+		gtk_text_view_get_iter_location(view, &it, &r);
+		content_w = MAX(content_w, r.x + r.width);
+	} while (gtk_text_iter_forward_line(&it));
+
+	GtkStyleContext* sc = gtk_widget_get_style_context(tv);
+	GtkBorder pad, bor;
+	gtk_style_context_get_padding(sc, &pad);
+	gtk_style_context_get_border(sc, &bor);
+
+	int w = content_w + gtk_text_view_get_left_margin(view) +
+			gtk_text_view_get_right_margin(view) + pad.left + pad.right +
+			bor.left + bor.right + 2;
+
+	if (w > maxw) {
+		gtk_text_view_set_wrap_mode(view, GTK_WRAP_WORD_CHAR);
+		w = maxw;
+	}
+	gtk_widget_set_size_request(tv, w, -1);
 }
 void ChatView_Bind(GtkSignalListItemFactory* f, GtkListItem* li, gpointer d) {
 	GtkWidget* root = gtk_list_item_get_child(li);
@@ -807,7 +958,7 @@ void ChatView_Bind(GtkSignalListItemFactory* f, GtkListItem* li, gpointer d) {
 	YampenRowKind kind = yampen_chat_msg_object_get_kind(obj);
 	int mentioned = yampen_chat_msg_object_is_mentioned(obj);
 
-	if(mentioned){
+	if (mentioned) {
 		gtk_widget_add_css_class(rw->outer_vbox, "mentioned");
 	} else {
 		gtk_widget_remove_css_class(rw->outer_vbox, "mentioned");
@@ -890,18 +1041,24 @@ void ChatView_Bind(GtkSignalListItemFactory* f, GtkListItem* li, gpointer d) {
 	strftime(timestamp_buf, sizeof timestamp_buf, "%H:%M", &tm);
 	gtk_label_set_text(GTK_LABEL(rw->time), timestamp_buf);
 
-	GtkWidget* c;
-	while ((c = gtk_widget_get_first_child(rw->body)))
-		gtk_box_remove(GTK_BOX(rw->body), c);
-	GtkWidget* text = BuildMarkdownMessageWidget(msg->content);
-	gtk_widget_add_css_class(text, "section");
-	gtk_widget_set_opacity(text, pending ? 0.5 : 1.0);
+	GtkWidget* c = gtk_widget_get_first_child(rw->body);
+	while (c) {
+		GtkWidget* next = gtk_widget_get_next_sibling(c);
+		if (c != rw->content)
+			gtk_box_remove(GTK_BOX(rw->body), c);
+		c = next;
+	}
+	gtk_text_buffer_set_text(rw->ctx.buf, "", 0);
+	BuildMarkdownMessageWidget(&rw->ctx, msg->content ? msg->content : "");
+	int maxw =
+		MAX(200, gtk_widget_get_width(chatarea) - 42 - 40); // avatar + margins
+	ChatView_SizeTextView(rw->content, maxw);
+	gtk_widget_set_opacity(rw->content, pending ? 0.5 : 1.0);
 	if (msg->content && strlen(msg->content)) {
 		gtk_widget_set_visible(rw->body, 1);
 	} else {
 		gtk_widget_set_visible(rw->body, 0);
 	}
-	gtk_box_append(GTK_BOX(rw->body), text);
 	PushAttachments(rw->body, msg);
 
 	free(rw->msgid);
