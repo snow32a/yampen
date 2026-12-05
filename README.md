@@ -70,6 +70,7 @@ Uploads and image or embed proxying go over HTTP through the server's `yamp-http
 ## Important notes for other clients and development
 
 `yamp.c` is independent-ish from the client code, you can use it for any C implementation of YAMP
+
 The protocol library, `yamp.c`, is glib-agnostic. It's callbacks fire off-thread, and the GLib code of the client marshals them back to the main thread
 
 ## Status
