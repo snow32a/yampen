@@ -19,17 +19,6 @@ void CreateDesktopNotification(char* title, char* body) {
 #define WM_TRAY (WM_APP + 1)
 void InitTray() {
 #ifdef _WIN32
-	NOTIFYICONDATAA nid = {.cbSize = sizeof nid};
-	nid.hWnd = hwnd;
-	nid.uID = 1;
-	nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-	nid.uCallbackMessage = WM_TRAY;
-	nid.hIcon = LoadIconA(NULL, IDI_APPLICATION);
-	strncpy(nid.szTip, "Yampen", ARRAYSIZE(nid.szTip));
-	Shell_NotifyIconW(NIM_ADD, &nid);
-
-	nid.uVersion = NOTIFYICON_VERSION_4;
-	Shell_NotifyIconW(NIM_SETVERSION, &nid);
 #endif
 }
 typedef struct { GtkWidget *bar; GtkWidget* notif; gint64 start; double total_us; } Cooldown;
