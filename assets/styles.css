@@ -210,3 +210,18 @@ separator {
 .emoji-sel {
     background-color: #ffffff40;
 }
+.cooldown trough {
+    min-height: 2px; border-radius: 0;
+    border-style: none;
+}
+.cooldown progress {
+    min-height: 2px; border-radius: 0;
+    border-style: none;
+    background-color: #f25858ff;
+}
+.client-notif {
+    background-color: #00000020;
+    border-radius: 8px;
+    padding-bottom: 8px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}

@@ -29,3 +29,4 @@ GtkWidget* RecursiveFindWidgetByData(GtkWidget* parent, const char* key,
 char* dup0(const char* s);
 void TypingClear(void);
 int LoadSpaceChannels(YampChannel** channels, int nchannels);
+void ping_play(void);

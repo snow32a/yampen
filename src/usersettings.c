@@ -18,6 +18,15 @@ typedef struct {
 	char* new_pfp_path;
 } ProfilePagePayload;
 
+static YampUser NewProfileUsr(void) {
+	YampUser u = {0};
+	u.displayname = YAMP_UNCHANGED;
+	u.description = YAMP_UNCHANGED;
+	u.pfp         = YAMP_UNCHANGED;
+	u.banner      = YAMP_UNCHANGED;
+	return u;
+}
+
 char* NormalizeText(const char* s) {
 	if (!s)
 		return NULL;
@@ -122,7 +131,7 @@ void OnPfpUploaded(char* url, int success, void* userdat) {
 	PfpUploadCtx* ctx = userdat;
 
 	if (success && url) {
-		YampUser upd = {0};
+		YampUser upd = NewProfileUsr();
 		upd.pfp = url;
 		YAMPUpdateUserProfile(mainsock, &upd, NULL);
 	} else {
@@ -170,7 +179,7 @@ void ProfilePageApply(GtkWidget* btn, void* userdat) {
 	char* dn = ReadDisplayName(p);
 	char* ds = ReadDescription(p);
 
-	YampUser newprofile = {0};
+	YampUser newprofile = NewProfileUsr();
 	gboolean text_changed = FALSE;
 
 	if (g_strcmp0(dn, p->orig_dpyname)) {
@@ -290,6 +299,9 @@ void BuildProfilePage(GtkWidget* page) {
 
 	YampUser* cur = GetUserObject(curUserID);
 	YampUser usr = {0};
+	usr.displayname = YAMP_UNCHANGED;
+	usr.pfp = YAMP_UNCHANGED;
+	usr.banner = YAMP_UNCHANGED;
 	if (cur)
 		usr = *cur;
 

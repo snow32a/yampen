@@ -1,6 +1,6 @@
 ## Roadmap
 
-*C = client, S = server (yampd), P = protocol/both*
+*C = client, S = server (yampd and/or yamp-http), P = protocol/both*
 Will get implemented in unordered ways
 
 ### Spaces
@@ -12,7 +12,9 @@ Will get implemented in unordered ways
 ### Messaging
 - [ ] GC icons and overall storing the objects in an hashmap so the dialog has name hints (C)
 - [ ] GIF embeds and selector (C)
-- [ ] Video embeds (C)
+- [ ] Video & Audio embeds (C)
+- [ ] Rich embeds (C)
+- [ ] Video & Audio attachments (C)
 - [ ] Upload status (C)
 - [ ] Editing messages (P)
 - [ ] Not snapping bottom upon deletes (C)
@@ -20,7 +22,6 @@ Will get implemented in unordered ways
 - [ ] Forum channels (P)
 - [ ] Display channels (P)
 - [ ] Webhooks (P)
-- [ ] REST API & WSS (S)
 
 ### Presence and notifications
 - [ ] Ping sounds (C)
@@ -32,3 +33,8 @@ Will get implemented in unordered ways
 - [ ] E2EE (P)
 - [ ] OpenCAPTCHA (P)
 - [ ] Federation between yampd instances (S)
+- [ ] REST API & WSS (S)
+
+### Other Clients
+- [ ] Yampub (Web client) **[Needs REST/WSS]**
+- [ ] Yampod (Android client)

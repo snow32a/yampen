@@ -7,8 +7,14 @@
 #include <yamp.h>
 #include "globals.h"
 #include <cjson/cJSON.h>
-#ifdef HAVE_LIBSECRET
+
+#if defined(_WIN32)
+#include <windows.h>
+#include <wincred.h>
+#define HAVE_TOKEN_STORE 1
+#elif defined(HAVE_LIBSECRET)
 #include <libsecret/secret.h>
+#define HAVE_TOKEN_STORE 1
 
 const SecretSchema AppSchema = {
     "xyz.snow32.yampen",
@@ -49,80 +55,202 @@ static int autoLoginPending;
 static char* prefillUsername;
 char* srvToSave;
 static void BuildLoginWindow(GtkApplication* app);
-#if HAVE_LIBSECRET
+#ifdef HAVE_TOKEN_STORE
 static char* pendingAuthToken;
-#endif
-#if HAVE_LIBSECRET
-gboolean UnlockDefaultKeyring(void) {
-	GError* error = NULL;
 
-	SecretService* service =
-		secret_service_get_sync(SECRET_SERVICE_LOAD_COLLECTIONS, NULL, &error);
+typedef struct { char* msg; } AlertReq;
 
-	if (!service) {
-		fprintf(stderr, "Secret Service: %s\n",
-				error ? error->message : "unavailable");
-		g_clear_error(&error);
-		return FALSE;
-	}
-
-	SecretCollection* collection = secret_collection_for_alias_sync(
-		service, "default", SECRET_COLLECTION_NONE, NULL, &error);
-
-	if (!collection) {
-		if (error) {
-			fprintf(stderr, "Default keyring: %s\n", error->message);
-		}
-
-		g_clear_error(&error);
-		g_object_unref(service);
-		return FALSE;
-	}
-
-	gboolean success = TRUE;
-
-	if (secret_collection_get_locked(collection)) {
-		GList* targets = g_list_append(NULL, collection);
-		GList* unlocked = NULL;
-
-		gint count = secret_service_unlock_sync(service, targets, NULL,
-												&unlocked, &error);
-
-		success = count >= 0 && error == NULL;
-
-		if (error) {
-			fprintf(stderr, "Keyring unlock: %s\n", error->message);
-			g_clear_error(&error);
-		}
-
-		g_list_free(unlocked);
-		g_list_free(targets);
-	}
-
-	g_object_unref(collection);
-	g_object_unref(service);
-
-	return success;
+gboolean ShowAlertIdle(gpointer data)
+{
+    AlertReq* r = data;
+    GtkAlertDialog* d = gtk_alert_dialog_new("%s", r->msg);
+    gtk_alert_dialog_show(d, login_window ? GTK_WINDOW(login_window) : NULL);
+    g_object_unref(d);
+    g_free(r->msg);
+    g_free(r);
+    return G_SOURCE_REMOVE;
+}
+void ShowAlert(const char* msg)
+{
+    AlertReq* r = g_new0(AlertReq, 1);
+    r->msg = g_strdup(msg);
+    g_idle_add(ShowAlertIdle, r);
 }
 
-gboolean SaveToken(const char* userid, const char* server,
-                   const char* token)
+#ifdef _WIN32
+
+static wchar_t* CredTarget(const char* userid, const char* server)
 {
-    if (!userid || !*userid || !server || !*server ||
-        !token || !*token)
+    char* t = g_strdup_printf("xyz.snow32.yampen/%s@%s", server, userid);
+    wchar_t* w = (wchar_t*)g_utf8_to_utf16(t, -1, NULL, NULL, NULL);
+    g_free(t);
+    return w;
+}
+
+gboolean TokenStoreReady(void) { return TRUE; }
+
+gboolean SaveToken(const char* userid, const char* server, const char* token)
+{
+    if (!userid || !*userid || !server || !*server || !token || !*token)
+        return FALSE;
+
+    wchar_t* target = CredTarget(userid, server);
+    wchar_t* wuser = (wchar_t*)g_utf8_to_utf16(userid, -1, NULL, NULL, NULL);
+    if (!target || !wuser) {
+        g_free(target);
+        g_free(wuser);
+        return FALSE;
+    }
+
+    CREDENTIALW cred = {0};
+    cred.Type = CRED_TYPE_GENERIC;
+    cred.TargetName = target;
+    cred.UserName = wuser;
+    cred.CredentialBlobSize = (DWORD)strlen(token);
+    cred.CredentialBlob = (LPBYTE)token;
+    cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
+
+    BOOL ok = CredWriteW(&cred, 0);
+    if (!ok)
+        fprintf(stderr, "Token store failed: error %lu\n", GetLastError());
+
+    g_free(target);
+    g_free(wuser);
+    return ok;
+}
+
+char* LoadToken(const char* userid, const char* server)
+{
+    if (!userid || !*userid || !server || !*server)
+        return NULL;
+
+    wchar_t* target = CredTarget(userid, server);
+    if (!target)
+        return NULL;
+
+    PCREDENTIALW cred = NULL;
+    char* token = NULL;
+
+    if (CredReadW(target, CRED_TYPE_GENERIC, 0, &cred)) {
+        token = g_strndup((const char*)cred->CredentialBlob,
+                          cred->CredentialBlobSize);
+        CredFree(cred);
+    } else if (GetLastError() != ERROR_NOT_FOUND) {
+        fprintf(stderr, "Token lookup failed: error %lu\n", GetLastError());
+    }
+
+    g_free(target);
+    return token;
+}
+
+void ForgetToken(const char* userid, const char* server)
+{
+    if (!userid || !*userid || !server || !*server)
+        return;
+
+    wchar_t* target = CredTarget(userid, server);
+    if (!target)
+        return;
+
+    if (!CredDeleteW(target, CRED_TYPE_GENERIC, 0) &&
+        GetLastError() != ERROR_NOT_FOUND)
+        fprintf(stderr, "Token clear failed: error %lu\n", GetLastError());
+
+    g_free(target);
+}
+
+void FreeToken(char* token)
+{
+    if (!token)
+        return;
+    memset(token, 0, strlen(token));
+    g_free(token);
+}
+
+#elif HAVE_LIBSECRET
+
+static gboolean UnlockDefaultKeyring(void)
+{
+    GError* error = NULL;
+    SecretService* service =
+        secret_service_get_sync(SECRET_SERVICE_LOAD_COLLECTIONS, NULL, &error);
+
+    if (!service) {
+        fprintf(stderr, "Secret Service: %s\n",
+                error ? error->message : "unavailable");
+        g_clear_error(&error);
+        return FALSE;
+    }
+
+    SecretCollection* collection = secret_collection_for_alias_sync(
+        service, "default", SECRET_COLLECTION_NONE, NULL, &error);
+
+    if (!collection) {
+        if (error)
+            fprintf(stderr, "Default keyring: %s\n", error->message);
+        g_clear_error(&error);
+        g_object_unref(service);
+        return FALSE;
+    }
+
+    gboolean success = TRUE;
+
+    if (secret_collection_get_locked(collection)) {
+        GList* targets = g_list_append(NULL, collection);
+        GList* unlocked = NULL;
+        gint count = secret_service_unlock_sync(service, targets, NULL,
+                                                &unlocked, &error);
+        success = count >= 0 && error == NULL;
+
+        if (error) {
+            fprintf(stderr, "Keyring unlock: %s\n", error->message);
+            g_clear_error(&error);
+        }
+        g_list_free(unlocked);
+        g_list_free(targets);
+    }
+
+    g_object_unref(collection);
+    g_object_unref(service);
+    return success;
+}
+
+static int SecretServiceAvail(void)
+{
+    GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+    if (!bus)
+        return FALSE;
+
+    GVariant* reply = g_dbus_connection_call_sync(
+        bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+        "org.freedesktop.DBus", "NameHasOwner",
+        g_variant_new("(s)", "org.freedesktop.secrets"), G_VARIANT_TYPE("(b)"),
+        G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
+
+    g_object_unref(bus);
+    if (!reply)
+        return FALSE;
+
+    gboolean owned;
+    g_variant_get(reply, "(b)", &owned);
+    g_variant_unref(reply);
+    return owned;
+}
+
+gboolean TokenStoreReady(void)
+{
+    return SecretServiceAvail() && UnlockDefaultKeyring();
+}
+
+gboolean SaveToken(const char* userid, const char* server, const char* token)
+{
+    if (!userid || !*userid || !server || !*server || !token || !*token)
         return FALSE;
 
     GError* error = NULL;
     gboolean ok = secret_password_store_sync(
-        &AppSchema,
-        SECRET_COLLECTION_DEFAULT,
-        "Yampen session token",
-        token,
-        NULL,
-        &error,
-        "userid", userid,
-        "server", server,
-        NULL);
+        &AppSchema, SECRET_COLLECTION_DEFAULT, "Yampen session token", token,
+        NULL, &error, "userid", userid, "server", server, NULL);
 
     if (!ok)
         fprintf(stderr, "Token store failed: %s\n",
@@ -139,16 +267,12 @@ char* LoadToken(const char* userid, const char* server)
 
     GError* error = NULL;
     gchar* token = secret_password_lookup_sync(
-        &AppSchema, NULL, &error,
-        "userid", userid,
-        "server", server,
-        NULL);
+        &AppSchema, NULL, &error, "userid", userid, "server", server, NULL);
 
     if (error) {
         fprintf(stderr, "Token lookup failed: %s\n", error->message);
         g_clear_error(&error);
     }
-
     return token;
 }
 
@@ -158,41 +282,23 @@ void ForgetToken(const char* userid, const char* server)
         return;
 
     GError* error = NULL;
-    secret_password_clear_sync(
-        &AppSchema, NULL, &error,
-        "userid", userid,
-        "server", server,
-        NULL);
-
+    secret_password_clear_sync(&AppSchema, NULL, &error, "userid", userid,
+                               "server", server, NULL);
     if (error) {
         fprintf(stderr, "Token clear failed: %s\n", error->message);
         g_clear_error(&error);
     }
 }
 
-int SecretServiceAvail(void) {
-	GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
-	if (!bus)
-		return FALSE;
-
-	GVariant* reply = g_dbus_connection_call_sync(
-		bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
-		"org.freedesktop.DBus", "NameHasOwner",
-		g_variant_new("(s)", "org.freedesktop.secrets"), G_VARIANT_TYPE("(b)"),
-		G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
-
-	g_object_unref(bus);
-
-	if (!reply)
-		return FALSE;
-
-	gboolean owned;
-	g_variant_get(reply, "(b)", &owned);
-	g_variant_unref(reply);
-
-	return owned;
+void FreeToken(char* token)
+{
+    if (token)
+        secret_password_free(token);
 }
 #endif
+
+#endif
+
 static char* pendingRegisterUsername;
 static char* pendingRegisterPassword;
 
@@ -283,7 +389,7 @@ gboolean FinishAuth(gpointer data) {
 gboolean AuthFail(gpointer data)
 {
     if (autoLoginPending) {
-#if HAVE_LIBSECRET
+#if HAVE_TOKEN_STORE
         UserSavedPayload saved = LoadLastUser();
 
         if (saved.id && saved.server)
@@ -320,7 +426,7 @@ gboolean ErrorOnRegisterFail(void* data) {
 void onYAMPAuth(const YampLoginData* dat)
 {
     if (!dat) {
-#if HAVE_LIBSECRET
+#if HAVE_TOKEN_STORE
         g_clear_pointer(&pendingAuthToken, g_free);
 #endif
         g_idle_add_full(
@@ -331,7 +437,7 @@ void onYAMPAuth(const YampLoginData* dat)
     if (srvToSave && *srvToSave)
         SaveLastUser(dat->usr->id, srvToSave);
 
-#if HAVE_LIBSECRET
+#if HAVE_TOKEN_STORE
     if (pendingAuthToken) {
         if (srvToSave &&
             !SaveToken(dat->usr->id, srvToSave, pendingAuthToken)) {
@@ -354,7 +460,7 @@ void onYAMPRegisterResult(char* token, int success) {
         return;
     }
 
-#if HAVE_LIBSECRET
+#if HAVE_TOKEN_STORE
     g_free(pendingAuthToken);
     pendingAuthToken = g_strdup(token);
 #endif
@@ -403,14 +509,11 @@ void cb_RegisterBtn(GtkWidget* self, gpointer UserData) {
 }
 void onYAMPLoginResult(char* token, int success) {
     if (!success || !token) {
-        gtk_alert_dialog_show(
-            gtk_alert_dialog_new(
-                "Failure logging in!\nInvalid credentials?"),
-            GTK_WINDOW(login_window));
+        ShowAlert("Failure logging in!\nInvalid credentials?");
         return;
     }
 
-#if HAVE_LIBSECRET
+#ifdef HAVE_TOKEN_STORE
     g_free(pendingAuthToken);
     pendingAuthToken = g_strdup(token);
 #endif
@@ -448,41 +551,6 @@ GCallback cb_LoginBtn(GtkWidget* self, gpointer UserData) {
 			GTK_WINDOW(login_window));
 	}
 	YAMPLogin(mainsock, email, passwd, "Yampen @ PC", 0, onYAMPLoginResult);
-	/*
-	char* cpath = g_build_filename(g_get_user_config_dir(), "yampen", NULL);
-	char* cfpath = g_build_filename(cpath, "last_user");
-	GError* error = NULL;
-	if (mkdir(cpath, 0755) == -1 && errno != EEXIST) {
-		perror("mkdir");
-	}
-
-	int fd = open(cfpath, O_CREAT | O_WRONLY | O_TRUNC, 0644);
-	if (fd == -1) {
-		perror("open");
-	}
-	close(fd);
-	*/
-
-
-#if HAVE_LIBSECRET
-	/*
-	if (SecretServiceAvail) {
-		int ok = secret_password_store_sync(
-			&AppSchema, SECRET_COLLECTION_DEFAULT, "Yampen account password",
-			password, NULL, &error, "username", uns, NULL);
-		if (!ok) {
-			fprintf(stderr, "secret store failed: %s\n",
-					error ? error->message : "unknown error");
-
-			if (error)
-				g_error_free(error);
-		} else {
-			printf("password stored successfully\n");
-		}
-	}
-	*/
-#endif
-
 	srvToSave=server;
 }
 gboolean ErrorOnLoginFail(gpointer data) {
@@ -498,54 +566,13 @@ gboolean ErrorOnLoginFail(gpointer data) {
 void onYAMPLoginFail() {
 	g_idle_add_full(G_PRIORITY_LOW, ErrorOnLoginFail, NULL, NULL);
 }
-
-#if HAVE_LIBSECRET
-typedef struct {
-	char* uns;
-	char* pwd;
-} SavedCred;
-int GetSavedLoginData(SavedCred* out) {
-	char* cpath =
-		g_build_filename(g_get_user_config_dir(), "yampen", "last_user", NULL);
-
-	int fd = open(cpath, O_RDONLY, 0);
-	if (fd == -1) {
-		perror("open");
-		return 0;
-	}
-	struct stat lustat;
-	stat(cpath, &lustat);
-	char* defusr = malloc(lustat.st_size + 1);
-
-	read(fd, defusr, lustat.st_size);
-	defusr[lustat.st_size] = '\0';
-	out->uns = defusr;
-	if (fd == -1) {
-		printf("failed to open\n");
-	}
-	close(fd);
-	GError* error = NULL;
-
-	gchar* password =
-		secret_password_lookup_sync(&AppSchema,
-									NULL, // cancellable
-									&error, "userid", defusr, NULL);
-	if (password != NULL) {
-		out->pwd = password;
-	} else {
-		printf("no passwd\n");
-		return 0;
-	}
-	return 1;
-}
-#endif
 void DisplayLoginDialog(GtkApplication* app)
 {
     login_app = app;
     g_application_hold(G_APPLICATION(app));
 
-#if HAVE_LIBSECRET
-    if (SecretServiceAvail() && UnlockDefaultKeyring()) {
+#if HAVE_TOKEN_STORE
+    if (TokenStoreReady()) {
         UserSavedPayload saved = LoadLastUser();
 
         if (saved.id && saved.server) {
@@ -562,7 +589,7 @@ void DisplayLoginDialog(GtkApplication* app)
 
                     YAMPAuth(mainsock, token, onYAMPAuth);
 
-                    secret_password_free(token);
+                    FreeToken(token);
                     FreeLastUser(saved);
                     return;
                 }

@@ -2,7 +2,7 @@ include config.mk
 
 SRC = src/*.c protocol/*.c src/gem/src/*.c
 
-RES_DEPS := assets.gresource.xml $(shell glib-compile-resources \
+RES_DEPS := gen-resources.sh assets.gresource.xml $(shell glib-compile-resources \
     --sourcedir=. --generate-dependencies assets.gresource.xml 2>/dev/null)
 
 CC = gcc

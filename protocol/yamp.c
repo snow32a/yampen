@@ -256,13 +256,10 @@ cJSON* CreateUserJSON(YampUser* user) {
 
 	cJSON_AddStringToObject(obj, "id", user->id);
 	cJSON_AddStringToObject(obj, "name", user->username);
-	cJSON_AddStringToObject(obj, "display_name", user->displayname);
-	cJSON_AddStringToObject(obj, "description", user->description);
-	if (!user->pfp) {
-		cJSON_AddNullToObject(obj, "avatar");
-	} else {
-		cJSON_AddStringToObject(obj, "avatar", user->pfp);
-	}
+	AddOptionalString(obj, "display_name", user->displayname);
+	AddOptionalString(obj, "description", user->description);
+	AddOptionalString(obj, "banner", user->banner);
+	AddOptionalString(obj, "avatar", user->pfp);
 
 	if (user->status) {
 		cJSON* status_obj = CreateStatusJSON(user->status);

@@ -10,6 +10,7 @@
 
 GQueue* spaces_queue = NULL;
 GtkApplication* global_app;
+
 static void activate(GtkApplication* app, gpointer user_data) {
 	GtkCssProvider* provider = gtk_css_provider_new();
 

@@ -34,6 +34,7 @@
 #include <memberslist.h>
 #include <userprofile.h>
 #include <chat_msg_object.h>
+#include <helpers.h>
 
 char* dup0(const char* s) { return s ? strdup(s) : NULL; }
 
@@ -57,6 +58,8 @@ int MembersListShown = 0;
 
 AttachementEntry* curAttachements = NULL;
 GtkSizeGroup* topbar_group;
+
+GtkMediaStream *ping_sfx;
 
 static gboolean onUIDisconnected(gpointer none) {
 	GtkAlertDialog* alert =
@@ -163,6 +166,7 @@ void OnDMRowSelected(GtkListBox* box, GtkListBoxRow* row, gpointer user_data) {
 		while ((titlewdg = gtk_widget_get_first_child(chattitle)) != NULL)
 			gtk_widget_unparent(titlewdg);
 
+		// titlebar
 		GtkWidget* titlebox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 		gtk_widget_set_margin_start(titlebox, 10);
 		gtk_widget_set_valign(chattitle, GTK_ALIGN_CENTER);
@@ -171,8 +175,17 @@ void OnDMRowSelected(GtkListBox* box, GtkListBoxRow* row, gpointer user_data) {
 		char* username =
 			GetUserObject(g_object_get_data(G_OBJECT(child), "id"))->username;
 		GtkWidget* recipientname = gtk_label_new(dpyname ? dpyname : username);
+		g_object_set_data(G_OBJECT(recipientname), "view_id", "title_label");
+		// ellipsizing with a GTK trick to use width rather than max chars
+		gtk_label_set_ellipsize(GTK_LABEL(recipientname), PANGO_ELLIPSIZE_END);
+		gtk_label_set_xalign(GTK_LABEL(recipientname), 0.0f);
+		gtk_widget_set_hexpand(GTK_WIDGET(recipientname), TRUE);
+		gtk_label_set_max_width_chars(GTK_LABEL(recipientname), 1);
+
 		gtk_box_append(GTK_BOX(titlebox), recipientname);
 		gtk_box_append(GTK_BOX(chattitle), titlebox);
+
+		// real deal
 		YAMPGetMessageHistory(mainsock, currentChannel->id, 50, NULL,
 							  onYAMPMessageHistoryLoaded);
 		YAMPJoinChannel(mainsock, currentChannel->id, NULL);
@@ -199,8 +212,14 @@ void OnDMRowSelected(GtkListBox* box, GtkListBoxRow* row, gpointer user_data) {
 
 		GtkWidget* recipientname =
 			gtk_label_new(gtk_label_get_text(GTK_LABEL(name_wdg)));
+		g_object_set_data(G_OBJECT(recipientname), "view_id", "title_label");
 		gtk_label_set_xalign(GTK_LABEL(recipientname), 0.0f);
 		gtk_widget_set_hexpand(GTK_WIDGET(recipientname), TRUE);
+		// ellipsizing with a GTK trick to use width rather than max chars
+		gtk_label_set_ellipsize(GTK_LABEL(recipientname), PANGO_ELLIPSIZE_END);
+		gtk_label_set_xalign(GTK_LABEL(recipientname), 0.0f);
+		gtk_widget_set_hexpand(GTK_WIDGET(recipientname), TRUE);
+		gtk_label_set_max_width_chars(GTK_LABEL(recipientname), 1);
 
 		gtk_widget_add_controller(recipientname,
 								  GTK_EVENT_CONTROLLER(title_gesture));
@@ -660,7 +679,7 @@ void on_dms_btn_clicked(GtkButton* btn, gpointer user_data) {
 		GtkWidget* hr = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
 		gtk_box_append(GTK_BOX(ChannelSidebar), hr);
 
-		
+
 		GtkWidget* dmheader_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
 		gtk_widget_add_css_class(dmheader_row, "channel-category");
 
@@ -800,12 +819,15 @@ int CreateFQNotification(YampUser* usr) {
 	sprintf(txt, "New friend request from %s", usr->displayname);
 	GtkWidget* btnbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
 	GtkWidget* acceptbtn = gtk_button_new_with_label("Accept");
+	gtk_widget_add_css_class(acceptbtn, "suggested-action");
 	g_signal_connect(acceptbtn, "clicked", G_CALLBACK(AcceptFQBtnCB), payload);
 	gtk_box_append(GTK_BOX(btnbox), acceptbtn);
 	GtkWidget* denybtn = gtk_button_new_with_label("Deny");
 	g_signal_connect(denybtn, "clicked", G_CALLBACK(DenyFQBtnCB), payload);
 	gtk_box_append(GTK_BOX(btnbox), denybtn);
 	payload->notif = CreateClientNotification(notifoverlay, txt, btnbox);
+	if (!gtk_window_is_active(GTK_WINDOW(main_window)))
+		CreateDesktopNotification(txt, "Accept or deny the request");
 	free(txt);
 	FreeUserObject(usr);
 }
@@ -1143,6 +1165,30 @@ void onYAMPChannelDeleted(char* id) {
 
 gboolean MainThreadChannelUpdated(YampChannel* heapconv) {
 	if (heapconv->type == YAMP_DM || heapconv->type == YAMP_GC) {
+		if(strcmp(heapconv->id, currentChannel->id) == 0){
+			// update the title if we are on the conversation
+			GtkWidget* title = RecursiveFindWidgetByData(chattitle,"view_id","title_label");
+			char* new_name = NULL;
+			if(heapconv->type == YAMP_DM){
+				YampUser* recipient;
+				if(strcmp(heapconv->people[0]->id,curUserID)==0){
+					recipient=heapconv->people[1];
+				} else {
+					recipient=heapconv->people[0];
+				}
+				new_name = dup0(recipient->displayname ? recipient->displayname : recipient->username);
+			} else if (heapconv->type == YAMP_GC){
+				// new_name is alr heap here, dont strdup again
+				// the reason we dup0'd the DM name and free'd below is to free this one
+				if(heapconv->name){
+					new_name = strdup(heapconv->name);
+				} else {
+					new_name = JoinUsernames(heapconv->people, heapconv->npeople);
+				}
+			}
+			gtk_label_set_text(GTK_LABEL(title),new_name);
+			free(new_name);
+		}
 		if (heapconv->type == YAMP_GC &&
 			strcmp(heapconv->id, currentChannel->id) == 0) {
 			SetMemberOwner(heapconv->owner);
@@ -1199,6 +1245,9 @@ typedef struct {
 
 static gboolean receive_im_main_thread(gpointer user_data) {
 	IMReceivePayload* payload = user_data;
+	char* dpyname = payload->msg->author->displayname
+						? payload->msg->author->displayname
+						: payload->msg->author->username;
 
 	if (currentChannel &&
 		strcmp(currentChannel->id, payload->msg->channel) == 0) {
@@ -1220,11 +1269,14 @@ static gboolean receive_im_main_thread(gpointer user_data) {
 			PushUIMessage(chatscroll, chatarea, payload->msg, 0, mentioned,
 						  payload->nonce);
 		} else {
-			ChatView_ResolveSilhouette(payload->nonce, payload->msg,mentioned);
+			ChatView_ResolveSilhouette(payload->nonce, payload->msg, mentioned);
 		}
 	} else {
+		ping_play();
 		GtkWidget* notifcontent = gtk_label_new(payload->msg->content);
-		CreateClientNotification(notifoverlay, "New Message", notifcontent);
+		CreateClientNotification(notifoverlay, dpyname, notifcontent);
+		if (!gtk_window_is_active(GTK_WINDOW(main_window)))
+			CreateDesktopNotification(dpyname, payload->msg->content);
 	}
 	FreeMessageObject(payload->msg);
 	free(payload);
@@ -1254,8 +1306,8 @@ gboolean HistoryLoadedMainThread(HistoryLoadPayload* payload) {
 		}
 
 		int mentioned = 0;
-		for (int i = 0; i < payload->msgs[i]->nMentions; i++) {
-			if (strcmp(payload->msgs[i]->mentions[i]->uid, curUserID) == 0) {
+		for (int j = 0; j < payload->msgs[i]->nMentions; i++) {
+			if (strcmp(payload->msgs[i]->mentions[j]->uid, curUserID) == 0) {
 				// if we add suppressing/muting mentions, do its checks here
 				// too, maybe even make a helper to check
 				mentioned = 1;
@@ -1418,16 +1470,20 @@ int ProfileUpdateMainThread(YampUser* new_profile) {
 				GtkWidget* pfp = gtk_widget_get_first_child(statusFrame);
 				GtkWidget* label = gtk_widget_get_next_sibling(statusFrame);
 
-				char* url = ProcessAttachmentURL(new_profile->pfp);
-				char* pfp_path = AvatarCachePath(url);
-				LoadAvatarAsync(pfp, url, pfp_path, 36);
-				free(url);
-				InsertPfpPath(new_profile->id, pfp_path);
+				if (new_profile->pfp && strlen(new_profile->pfp)) {
+					char* url = ProcessAttachmentURL(new_profile->pfp);
+					char* pfp_path = AvatarCachePath(url);
+					LoadAvatarAsync(pfp, url, pfp_path, 36);
+					free(url);
+					InsertPfpPath(new_profile->id, pfp_path);
+				}
 
-				gtk_label_set_text(GTK_LABEL(label),
-								   new_profile->displayname
-									   ? new_profile->displayname
-									   : new_profile->username);
+				if (new_profile->displayname) {
+					gtk_label_set_text(GTK_LABEL(label),
+									   new_profile->displayname
+										   ? new_profile->displayname
+										   : new_profile->username);
+				}
 			}
 		}
 	}
@@ -1460,6 +1516,12 @@ int ProfileUpdateMainThread(YampUser* new_profile) {
 									   : new_profile->username);
 			}
 		}
+	} else {
+		// side profile branch
+		GtkWidget* wdg;
+		while ((wdg = gtk_widget_get_first_child(suvbox)) != NULL)
+			gtk_widget_unparent(wdg);
+		BuildUserProfile(suvbox, new_profile); // laze gets the better of us all
 	}
 
 	YampUser* usr = GetUserObject(new_profile->id);
@@ -1568,7 +1630,13 @@ static YampEventListener yamp_listener = {
 	.onMemberLeft = onYAMPMemberLeft,
 };
 
+void ping_play(void) {
+    gtk_media_stream_seek(ping_sfx, 0);
+    gtk_media_stream_play(ping_sfx);
+}
 void StartMainIMWindow(const YampLoginData* dat) {
+    ping_sfx = gtk_media_file_new_for_resource("/org/yampen/assets/ping.wav");
+	gtk_media_stream_set_volume(ping_sfx, 0.5);
 	YAMPRegisterEventListener(&yamp_listener);
 	YampUser* heapusr = DupUserObject(dat->usr);
 
