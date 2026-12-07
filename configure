@@ -1,12 +1,13 @@
 #!/bin/sh
 usage()
 {
-    echo "Usage: ./configure [linux|win32]"
+    echo "Usage: ./configure [linux|win32|osx]"
     echo
     echo "Targets:"
     echo "!!! You still need to set CROSS_COMPILE before compiling !!!"
     echo "  linux       Build for Linux (gcc)"
     echo "  win32       Build for Windows (MinGW-w64) [Skips libsecret, pkg-config, and switches to winpthreads]"
+    echo "  osx         Build for macOS (clang, xcode)"
     echo "  --help      Show this help"
 }
 
@@ -22,7 +23,7 @@ if [ $# -gt 1 ]; then
 fi
 PLATFORM="$1"
 case "$PLATFORM" in
-    linux|win32)
+    linux|win32|osx)
         ;;
     *)
         echo "configure: error: unknown platform: $PLATFORM" >&2
@@ -44,6 +45,41 @@ CC :=
 EOF
 
 case "$PLATFORM" in
+    osx)
+        if ! command -v pkg-config >/dev/null 2>&1; then
+            echo "configure: error: pkg-config not found" >&2
+            exit 1
+        fi
+
+        CPPFLAGS="$(pkg-config --cflags-only-I \
+            libsecret-1 \
+            gtk4 \
+            librsvg-2.0 \
+            libcurl \
+            openssl \
+            libcjson)"
+
+        LIBS="$(pkg-config --libs \
+            libsecret-1 \
+            gtk4 \
+            librsvg-2.0 \
+            libcurl \
+            openssl \
+            libcjson)"
+
+        cat >> config.mk <<EOF
+CC := gcc
+CPPFLAGS += $CPPFLAGS
+CPPFLAGS += -DHAVE_LIBSECRET
+LIBS += $LIBS
+EOF
+
+	    mv include/types.h include/typess.h
+
+	    find include -type f -exec sed -i "" "s/types.h/typess.h/g" {} +
+	    find src -type f -exec sed -i "" "s/types.h/typess.h/g" {} +
+
+		;;
     linux)
         if ! command -v pkg-config >/dev/null 2>&1; then
             echo "configure: error: pkg-config not found" >&2
