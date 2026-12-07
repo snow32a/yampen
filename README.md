@@ -25,7 +25,7 @@ Yampen is the desktop client, written in C with GTK4
 | Linux | Supported |
 | BSD | Probably works, lacks it's own ./configure target |
 | Windows | Supported |
-| macOS | Proven to work but lacks it's own ./configure target |
+| macOS | Supported |
 
 A native Win32 client is planned separately, since GTK looks out of place on Windows
 
