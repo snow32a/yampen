@@ -2,14 +2,14 @@
 #include <gtk/gtk.h>
 
 typedef struct {
-    GtkTextView *tv;
-    GtkTextBuffer *buf;
-    GtkWidget *popover;
-    GtkWidget *grid;
-    GtkTextMark *mark;
-    GtkWidget *btns[8];
-    unsigned int count;
-    unsigned int sel;
+	GtkTextView* tv;
+	GtkTextBuffer* buf;
+	GtkWidget* popover;
+	GtkWidget* box;
+	GtkTextMark* mark;
+	GtkWidget* btns[8];
+	unsigned int count; // if this is 0 the thing isn't there
+	unsigned int sel;
 } EmojiPayload;
 
 void EmojiHide(EmojiPayload *payload);

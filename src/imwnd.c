@@ -546,7 +546,7 @@ void OnStatusListRowSelected(GtkListBox* lbox, GtkListBoxRow* row,
 	char* status = g_object_get_data(G_OBJECT(row), "status");
 	YampStatus* stat = GetUserObject(curUserID)->status;
 	free(stat->status);
-	stat->status = strdup(status);
+	stat->status = dup0(status);
 	YAMPSetStatus(mainsock, stat, NULL);
 }
 void OnCopyOwnUIDClicked(GtkButton* btn, gpointer data) {
@@ -681,12 +681,10 @@ void on_dms_btn_clicked(GtkButton* btn, gpointer user_data) {
 
 
 		GtkWidget* dmheader_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-		gtk_widget_add_css_class(dmheader_row, "channel-category");
 
 		GtkWidget* dmheader = gtk_label_new("Direct Messages");
 		gtk_widget_set_halign(dmheader, GTK_ALIGN_START);
 		gtk_widget_set_hexpand(dmheader, TRUE);
-		gtk_widget_add_css_class(dmheader, "channel-category");
 
 		GtkWidget* newgc_btn =
 			gtk_button_new_from_icon_name("list-add-symbolic");
@@ -1306,7 +1304,7 @@ gboolean HistoryLoadedMainThread(HistoryLoadPayload* payload) {
 		}
 
 		int mentioned = 0;
-		for (int j = 0; j < payload->msgs[i]->nMentions; i++) {
+		for (int j = 0; j < payload->msgs[i]->nMentions; j++) {
 			if (strcmp(payload->msgs[i]->mentions[j]->uid, curUserID) == 0) {
 				// if we add suppressing/muting mentions, do its checks here
 				// too, maybe even make a helper to check
@@ -1865,10 +1863,14 @@ void StartMainIMWindow(const YampLoginData* dat) {
 	entrydat->EntryArea = entry;
 	entrydat->ChatView = chatarea;
 	entrydat->emoji = calloc(1, sizeof(EmojiPayload));
+	entrydat->mention_payload = calloc(1, sizeof(MentionPayload));
 	GtkEventController* key_controller = gtk_event_controller_key_new();
 	g_signal_connect(key_controller, "key-pressed", G_CALLBACK(EntryKeyHandler),
 					 entrydat);
 	gtk_widget_add_controller(entry, GTK_EVENT_CONTROLLER(key_controller));
+
+
+	// USER DETAILS BAY
 
 	if (dat->usr->pfp && strlen(dat->usr->pfp)) {
 		char* url = ProcessAttachmentURL(dat->usr->pfp);
@@ -1888,6 +1890,7 @@ void StartMainIMWindow(const YampLoginData* dat) {
 		SelfPfp, 36, StatusToColor(dat->usr->status->status), 2);
 
 	GtkWidget* UserDetailsArea = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+	gtk_widget_set_cursor_from_name(UserDetailsArea, "pointer");
 	gtk_widget_set_size_request(UserDetailsArea, 0, 50);
 	UserDetailsBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
 	gtk_widget_set_hexpand(UserDetailsBox, 1);

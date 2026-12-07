@@ -274,7 +274,7 @@ void PushAttachments(GtkWidget* msgvbox, YampMessage* msg) {
 			f->pic = g_object_ref(pic);
 			g_thread_unref(g_thread_new("attach", AttachFetchThread, f));
 		} else {
-			char* name = strdup(msg->attachments[i]->filename)
+			char* name = msg->attachments[i]->filename
 							 ? strdup(msg->attachments[i]->filename)
 							 : g_path_get_basename(msg->attachments[i]->url);
 			char* q = strchr(name, '?');
@@ -389,8 +389,8 @@ static void MdSetupTags(GtkTextBuffer* b) {
 	gtk_text_buffer_create_tag(b, "spoiler", "foreground", "#444", "background",
 							   "#444", NULL);
 	gtk_text_buffer_create_tag(b, "emoji", "rise", 0, NULL);
-	gtk_text_buffer_create_tag(b, "link", "underline",
-							   PANGO_UNDERLINE_SINGLE, "foreground", "#2277d3", NULL);
+	gtk_text_buffer_create_tag(b, "link", "underline", PANGO_UNDERLINE_SINGLE,
+							   "foreground", "#2277d3", NULL);
 }
 
 static void MdApply(GtkTextBuffer* b, const char* tag, int start_off) {
@@ -405,24 +405,50 @@ static void MdAppend(GtkTextBuffer* b, const char* s) {
 	gtk_text_buffer_get_end_iter(b, &e);
 	gtk_text_buffer_insert(b, &e, s, -1);
 }
-static void MdInsertMention(MdCtx* ctx, const char* name, const char* userid) {
+static void MdPositionMention(GtkTextView* vw, GtkWidget* pill, int off) {
+	int h;
+	GtkTextBuffer* buf = gtk_text_view_get_buffer(vw);
+	gtk_widget_measure(pill, GTK_ORIENTATION_VERTICAL, -1, NULL, &h, NULL, NULL);
+
+	PangoContext* pc = gtk_widget_get_pango_context(GTK_WIDGET(buf));
+	PangoFontMetrics* m = pango_context_get_metrics(pc, NULL, NULL);
+	int asc = pango_font_metrics_get_ascent(m);
+	int desc = pango_font_metrics_get_descent(m);
+	pango_font_metrics_unref(m);
+
+	int rise = (asc - desc) / 2 - (h * PANGO_SCALE) / 2;
+
+	GtkTextTag* tag = gtk_text_buffer_create_tag(buf, NULL, "rise", rise, NULL);
+	GtkTextIter s, e;
+	gtk_text_buffer_get_iter_at_offset(buf, &s, off);
+	gtk_text_buffer_get_iter_at_offset(buf, &e, off + 1);
+	gtk_text_buffer_apply_tag(buf, tag, &s, &e);
+}
+GtkWidget* MdInsertMention(GtkTextView* vw, const char* name, const char* userid) {
 	GtkTextIter it;
-	gtk_text_buffer_get_end_iter(ctx->buf, &it);
-	GtkTextChildAnchor* a = gtk_text_buffer_create_child_anchor(ctx->buf, &it);
+	GtkTextBuffer* buf = gtk_text_view_get_buffer(vw);
+	gtk_text_buffer_get_end_iter(buf, &it);
+	int off = gtk_text_iter_get_offset(&it);
+	GtkTextChildAnchor* a = gtk_text_buffer_create_child_anchor(buf, &it);
 
 	char* t = g_strdup_printf("@%s", name);
 	GtkWidget* pill = gtk_label_new(t);
+	g_object_set_data_full(G_OBJECT(a), "user_id", dup0(userid), free);
+	g_object_set_data_full(G_OBJECT(pill), "user_id", dup0(userid), free);
 	g_free(t);
 	gtk_widget_add_css_class(pill, "mention");
-	gtk_widget_set_valign(pill, GTK_ALIGN_BASELINE_FILL);
 
 	if (userid) {
 		GtkGesture* g = gtk_gesture_click_new();
 		gtk_widget_add_controller(pill, GTK_EVENT_CONTROLLER(g));
 		gtk_widget_set_cursor_from_name(pill, "pointer");
 	}
-	gtk_text_view_add_child_at_anchor(GTK_TEXT_VIEW(ctx->view), pill, a);
+	gtk_text_view_add_child_at_anchor(GTK_TEXT_VIEW(vw), pill, a);
+	MdPositionMention(vw,pill,off);
+
+	return pill;
 }
+
 static void OnTextViewCopy(GtkTextView* tv, gpointer data) {
 	GtkTextBuffer* b = gtk_text_view_get_buffer(tv);
 	GtkTextIter s, e;
@@ -438,7 +464,12 @@ static void OnTextViewCopy(GtkTextView* tv, gpointer data) {
 			if (t)
 				g_string_append(out, t);
 		} else if (gtk_text_iter_get_child_anchor(&i)) {
-			// mention
+			const char* t = g_object_get_data(G_OBJECT(gtk_text_iter_get_child_anchor(&i)), "user_id");
+			if (t) {
+				g_string_append(out, "<@");
+				g_string_append(out, t);
+				g_string_append(out, ">");
+			}
 		} else {
 			g_string_append_unichar(out, gtk_text_iter_get_char(&i));
 		}
@@ -476,7 +507,7 @@ void FillContentBox(MdCtx* ctx, MarkdownElement* tree, int inheritedStyle) {
 
 				GtkTextTag* tag = gtk_text_tag_table_lookup(
 					gtk_text_buffer_get_tag_table(b), "emoji");
-				g_object_set(tag, "rise", -(int)(px * 0.2 * PANGO_SCALE), NULL);
+				g_object_set(tag, "rise", -(int)(px * 0.3 * PANGO_SCALE), NULL);
 
 				GtkTextIter s, e2;
 				gtk_text_buffer_get_iter_at_offset(b, &s, off);
@@ -503,13 +534,13 @@ void FillContentBox(MdCtx* ctx, MarkdownElement* tree, int inheritedStyle) {
 			char* dpyname =
 				usr ? (usr->displayname ? usr->displayname : usr->username)
 					: "Unmapped User";
-			MdInsertMention(ctx, dpyname, usr ? usr->id : NULL);
+			GtkWidget* wdg = MdInsertMention(GTK_TEXT_VIEW(ctx->view), dpyname, usr ? usr->id : NULL);
 			continue;
 		}
 
 		int style = inheritedStyle | child->type;
 		int start = gtk_text_buffer_get_char_count(b);
-		if((child->type != MARKDOWN_LINK)){
+		if ((child->type != MARKDOWN_LINK)) {
 			MdAppend(b, child->content);
 		}
 

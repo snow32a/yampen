@@ -1,5 +1,7 @@
+#pragma once
 #include <gtk-4.0/gtk/gtk.h>
 #include <yamp.h>
+#include <markdown.h>
 extern GListStore* chat_store;
 void PushUIMessage(GtkWidget* chatscroll, GtkWidget* chatarea, YampMessage* msg,
 				   int silhouette, int mentioned, int nonce);
@@ -16,3 +18,4 @@ void PushChannelBanner(GtkWidget* chatarea, YampChannel* channel);
 void ChatView_AdjustmentChanged(GObject* object, GParamSpec* pspec,
 								gpointer data);
 char* GetUTF8Codepoints(char* input);
+GtkWidget* MdInsertMention(GtkTextView* vw, const char* name, const char* userid);

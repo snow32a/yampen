@@ -5,6 +5,8 @@
 #include "imwnd.h"
 #include "hashtables.h"
 #include <chatwnd.h>
+#include <mention_popover.h>
+
 int LastTypedAt = 0;
 typedef struct {
 	YampMessage* msg;
@@ -60,6 +62,49 @@ void YAMPUploadAttachmentCB(char* url, int success, void* ud) {
 }
 int TypingStopped = 1; // Immediately send the event no matter what
 // For the first stroke of the next msg
+// This is because now the other client thinks we stopped typing once we send
+// the first msg
+
+
+#define OBJ_REPLACEMENT 0xFFFC
+
+char* ChatInput_GetStrValue(GtkTextBuffer* b, const GtkTextIter* start,
+                     const GtkTextIter* end) {
+	GString* out = g_string_new(NULL);
+	GtkTextIter i = *start;
+
+	while (gtk_text_iter_compare(&i, end) < 0) {
+		if (gtk_text_iter_get_char(&i) == OBJ_REPLACEMENT) {
+			GdkPaintable* p = gtk_text_iter_get_paintable(&i);
+			GtkTextChildAnchor* a = gtk_text_iter_get_child_anchor(&i);
+			if (p) {
+				const char* t = g_object_get_data(G_OBJECT(p), "emoji-text");
+				if (t)
+					g_string_append(out, t);
+			} else if (a) {
+				const char* id = g_object_get_data(G_OBJECT(a), "user_id");
+				if (id)
+					g_string_append_printf(out, "<@%s>", id);
+				else
+					g_string_append(out, g_object_get_data(G_OBJECT(a), "mention-text"));
+			}
+			gtk_text_iter_forward_char(&i);
+			continue;
+		}
+
+		GtkTextIter run_end = i;
+		while (gtk_text_iter_compare(&run_end, end) < 0 &&
+		       gtk_text_iter_get_char(&run_end) != OBJ_REPLACEMENT)
+			gtk_text_iter_forward_char(&run_end);
+
+		char* chunk = gtk_text_buffer_get_text(b, &i, &run_end, TRUE);
+		g_string_append(out, chunk);
+		g_free(chunk);
+		i = run_end;
+	}
+	return g_string_free(out, FALSE);
+}
+
 int EntryKeyHandler(GtkEventControllerKey* controller, guint keyval,
 					guint keycode, GdkModifierType state, gpointer user_data) {
 	if (((time(NULL) - LastTypedAt > 5) || TypingStopped) && currentChannel) {
@@ -71,6 +116,8 @@ int EntryKeyHandler(GtkEventControllerKey* controller, guint keyval,
 	GtkTextView* tv = GTK_TEXT_VIEW(dat->EntryArea);
 	GtkTextBuffer* buf = gtk_text_view_get_buffer(tv);
 	EmojiPayload* emoji = dat->emoji;
+	MentionPayload* mention_payload = dat->mention_payload;
+
 
 	if ((keyval == GDK_KEY_Return || keyval == GDK_KEY_KP_Enter) &&
 		!(state & GDK_SHIFT_MASK)) {
@@ -78,6 +125,11 @@ int EntryKeyHandler(GtkEventControllerKey* controller, guint keyval,
 		if (emoji->count > 0) {
 			EmojiInsert(emoji, g_object_get_data(
 								   G_OBJECT(emoji->btns[emoji->sel]), "emoji"));
+			return GDK_EVENT_STOP;
+		}
+		if (mention_payload->count > 0) {
+			MentionPopoverInsert(mention_payload, g_object_get_data(
+								   G_OBJECT(mention_payload->btns[mention_payload->sel]), "user_id"));
 			return GDK_EVENT_STOP;
 		}
 
@@ -214,7 +266,26 @@ int EntryKeyHandler(GtkEventControllerKey* controller, guint keyval,
 
 		return FALSE;
 	} else if (keyval == GDK_KEY_at) {
-		printf("AT\n");
+		if (!mention_payload->popover)
+			MentionPopoverInit(mention_payload, tv);
+
+		MentionPopoverClose(mention_payload);
+
+		GtkTextIter it;
+		gtk_text_buffer_get_iter_at_mark(buf, &it,
+										 gtk_text_buffer_get_insert(buf));
+
+		gboolean ok = gtk_text_iter_is_start(&it);
+
+		if (!ok) {
+			GtkTextIter prev = it;
+			gtk_text_iter_backward_char(&prev);
+			ok = g_unichar_isspace(gtk_text_iter_get_char(&prev));
+		}
+
+		if (ok)
+			mention_payload->mark = gtk_text_buffer_create_mark(buf, NULL, &it, TRUE);
+
 		return FALSE;
 	} else if (emoji->count > 0 &&
 			   (keyval == GDK_KEY_Down || keyval == GDK_KEY_KP_Down ||
@@ -225,6 +296,17 @@ int EntryKeyHandler(GtkEventControllerKey* controller, guint keyval,
 		EmojiSelect(emoji,
 					down ? (emoji->sel + 1) % emoji->count
 						 : (emoji->sel + emoji->count - 1) % emoji->count);
+
+		return GDK_EVENT_STOP;
+	} else if (mention_payload->count > 0 &&
+			   (keyval == GDK_KEY_Down || keyval == GDK_KEY_KP_Down ||
+				keyval == GDK_KEY_Up || keyval == GDK_KEY_KP_Up)) {
+
+		gboolean down = (keyval == GDK_KEY_Down || keyval == GDK_KEY_KP_Down);
+
+		MentionPopoverSelect(mention_payload,
+					down ? (mention_payload->sel + 1) % mention_payload->count
+						 : (mention_payload->sel + mention_payload->count - 1) % mention_payload->count);
 
 		return GDK_EVENT_STOP;
 	} else if (keyval == GDK_KEY_Escape && emoji->mark) {

@@ -1,17 +1,7 @@
 #include <gtk/gtk.h>
 #include "emoji_map.h"
 #include <chatwnd.h>
-
-typedef struct {
-	GtkTextView* tv;
-	GtkTextBuffer* buf;
-	GtkWidget* popover;
-	GtkWidget* box;
-	GtkTextMark* mark;
-	GtkWidget* btns[8];
-	unsigned int count; // if this is 0 the thing isn't there
-	unsigned int sel;
-} EmojiPayload;
+#include <emojipopover.h>
 
 void EmojiHide(EmojiPayload* payload) {
 	payload->count = 0;

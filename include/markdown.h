@@ -1,3 +1,4 @@
+#pragma once
 #define MARKDOWN_TEXT (1<<0)
 #define MARKDOWN_ITALIC (1<<1)
 #define MARKDOWN_BOLD (1<<2)
