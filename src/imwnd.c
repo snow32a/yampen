@@ -26,6 +26,7 @@
 #include "types.h"
 #include "invitedialog.h"
 #include "gcsettings.h"
+#include <spacesettings.h>
 #include <chatwnd.h>
 #include <avatar.h>
 #include <config.h>
@@ -35,6 +36,7 @@
 #include <userprofile.h>
 #include <chat_msg_object.h>
 #include <helpers.h>
+#include <gem.h>
 
 char* dup0(const char* s) { return s ? strdup(s) : NULL; }
 
@@ -59,7 +61,7 @@ int MembersListShown = 0;
 AttachementEntry* curAttachements = NULL;
 GtkSizeGroup* topbar_group;
 
-GtkMediaStream *ping_sfx;
+GtkMediaStream* ping_sfx;
 
 static gboolean onUIDisconnected(gpointer none) {
 	GtkAlertDialog* alert =
@@ -302,78 +304,67 @@ void SpaceRowCB(GtkButton* btn, gpointer user_data) {
 	YampChannel** cached_channels;
 	int ncached_channels = GetSpaceChannelCache(space->id, &cached_channels);
 	if (cached_channels) {
-		LoadSpaceChannels(cached_channels, ncached_channels);
+		LoadSpaceChannels(curSpace, cached_channels, ncached_channels);
 	} else {
 		YAMPListSpaceChannels(mainsock, curSpace, onYAMPChannelsFetched);
 	}
 }
-int InsertSpace(YampSpace space) {
+
+#define SPACE_ICON_SIZE 48
+
+static GtkWidget* BuildSpaceButtonChild(YampSpace* sp) {
+	GtkWidget* child;
+	if (sp->icon && *sp->icon) {
+		child = gtk_image_new();
+		gtk_image_set_pixel_size(GTK_IMAGE(child), SPACE_ICON_SIZE);
+		gtk_widget_set_overflow(child, GTK_OVERFLOW_HIDDEN);
+		gtk_widget_set_halign(child, GTK_ALIGN_CENTER);
+		gtk_widget_set_valign(child, GTK_ALIGN_CENTER);
+
+		char* url = ProcessAttachmentURL(sp->icon);
+		LoadAvatarAsync(child, url, NULL, SPACE_ICON_SIZE);
+		free(url);
+	} else {
+		child = gtk_label_new(NULL);
+		gtk_widget_set_hexpand(child, FALSE);
+		gtk_widget_set_halign(child, GTK_ALIGN_CENTER);
+		gtk_label_set_ellipsize(GTK_LABEL(child), PANGO_ELLIPSIZE_NONE);
+		SetSpaceInitials(child, sp->displayname ? sp->displayname : sp->name);
+	}
+	return child;
+}
+int InsertSpace(YampSpace* space) {
 	GtkWidget* gldbtnrow = gtk_list_box_row_new();
 	GtkWidget* spacebtn = gtk_button_new();
-	YampSpace* heapspace = malloc(sizeof(YampSpace));
-	*heapspace = space;
-	strcpy(heapspace->id, space.id);
+	gtk_widget_set_overflow(spacebtn, GTK_OVERFLOW_HIDDEN);
+	YampSpace* heapspace = DupSpaceObject(space);
 	g_signal_connect(spacebtn, "clicked", G_CALLBACK(SpaceRowCB), heapspace);
-	InsertSpaceObject(strdup(space.id), heapspace);
-	gtk_widget_set_size_request(spacebtn, 4, 48);
+	InsertSpaceObject(strdup(space->id), heapspace);
+	gtk_widget_set_size_request(spacebtn, SPACE_ICON_SIZE, SPACE_ICON_SIZE);
 	gtk_widget_set_hexpand(spacebtn, FALSE);
 	gtk_widget_set_vexpand(spacebtn, FALSE);
 	gtk_widget_set_halign(spacebtn, GTK_ALIGN_CENTER);
-	GtkIconTheme* theme =
-		gtk_icon_theme_get_for_display(gdk_display_get_default());
-	// Worst case allocation size, if the text is literally jhas no fucking
-	// spaces in the name
-	char* dpyname = space.displayname;
-	char* initials = malloc(strlen(dpyname) + 1);
-	initials[0] = *dpyname;
-	int initctr = 1;
-	for (char* curChar = dpyname; *curChar; curChar++) {
-		if ((*curChar == ' ') && (curChar[1]) && (curChar[1] != ' ')) {
-			initials[initctr] = curChar[1];
-			initctr++;
-		}
-	}
-	initials[initctr] = '\0';
-	GtkWidget* lbl = gtk_label_new(initials);
-	gtk_widget_set_hexpand(lbl, FALSE);
-	gtk_widget_set_halign(lbl, GTK_ALIGN_CENTER);
-	gtk_label_set_ellipsize(GTK_LABEL(lbl), PANGO_ELLIPSIZE_NONE);
 
-	int avail = 48 - 10;
-	PangoLayout* layout = gtk_widget_create_pango_layout(lbl, initials);
-	int textw, texth;
-	pango_layout_get_pixel_size(layout, &textw, &texth);
-	g_object_unref(layout);
-
-	if (textw > avail) {
-		double scale = (double)avail / (double)textw;
-		if (scale < 0.4)
-			scale = 0.4; // don't go unreadably small
-		PangoAttrList* attrs = pango_attr_list_new();
-		pango_attr_list_insert(attrs, pango_attr_scale_new(scale));
-		gtk_label_set_attributes(GTK_LABEL(lbl), attrs);
-		pango_attr_list_unref(attrs);
-	}
-
-	free(initials);
-	gtk_button_set_child(GTK_BUTTON(spacebtn), lbl);
+	gtk_button_set_child(GTK_BUTTON(spacebtn), BuildSpaceButtonChild(heapspace));
 	gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(gldbtnrow), spacebtn);
-
 	gtk_widget_add_css_class(spacebtn, "space_button_noaccent");
-
 	gtk_list_box_append(GTK_LIST_BOX(GuildList), gldbtnrow);
-	g_object_set_data(G_OBJECT(gldbtnrow), "name", space.name);
-	g_object_set_data(G_OBJECT(gldbtnrow), "id", space.id);
+
+	g_object_set_data_full(G_OBJECT(gldbtnrow), "name",
+						   g_strdup(heapspace->name), g_free);
+	g_object_set_data_full(G_OBJECT(gldbtnrow), "id",
+						   g_strdup(heapspace->id), g_free);
+	g_object_set_data(G_OBJECT(gldbtnrow), "space", heapspace);
+	g_object_set_data(G_OBJECT(gldbtnrow), "btn", spacebtn);
 	return 1;
 }
 gboolean MainThreadNewSpace(void* heapspace) {
-	InsertSpace(*(YampSpace*)heapspace);
+	InsertSpace((YampSpace*)heapspace);
 	free(heapspace);
 	return G_SOURCE_REMOVE;
 }
-void onYAMPNewSpace(YampSpace space) {
-	YampSpace* heapspace = malloc(sizeof(space));
-	*heapspace = DupSpaceObject(&space);
+void onYAMPNewSpace(YampSpace* space) {
+	YampSpace* heapspace = DupSpaceObject(space);
 	g_idle_add(MainThreadNewSpace, heapspace);
 }
 
@@ -388,16 +379,67 @@ static void OnInviteBtnClicked(GtkButton* btn, gpointer data) {
 	SpawnInviteDialog(GTK_WINDOW(main_window), curSpace,
 					  sp ? sp->displayname : NULL);
 }
-int LoadSpaceChannels(YampChannel** channels, int nchannels) {
+void OnSpaceHeaderPopoverCB(GemMenu* menu, GemMenuItem* item) {
+	switch ((int)item->data) {
+	case 2: {
+		LaunchSpaceSettings(curSpace);
+	}
+	}
+}
+void OnSpaceHeaderClicked(GtkGestureClick* gesture, int n_press, double x,
+						  double y, GemMenu* menu) {
+	gem_context_menu_popup(
+		menu, 0,
+		gtk_widget_get_height(
+			gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture))));
+}
+int LoadSpaceChannels(char* space_id, YampChannel** channels, int nchannels) {
+	YampSpace* spc = GetSpaceObject(space_id);
+	if (!spc) {
+		return G_SOURCE_REMOVE;
+	}
 	GtkWidget* child;
 
 	channeltree_root = NULL;
 	while ((child = gtk_widget_get_first_child(ChannelSidebar)) != NULL)
 		gtk_widget_unparent(child);
+
 	GtkWidget* headerbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 	gtk_widget_set_size_request(headerbox, -1, TOPBAR_HEIGHT);
 	gtk_widget_set_valign(headerbox, GTK_ALIGN_START);
+
 	GtkWidget* headerlbl = gtk_label_new(GetSpaceObject(curSpace)->displayname);
+	g_object_set_data(G_OBJECT(headerlbl), "view_id", "space_header_label");
+	gtk_widget_set_cursor_from_name(headerbox, "pointer");
+	GemMenu* headermenu =
+		gem_context_menu_new(headerbox, OnSpaceHeaderPopoverCB);
+
+	GtkGesture* click = gtk_gesture_click_new();
+	gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click),
+								  GDK_BUTTON_PRIMARY);
+	g_signal_connect(click, "pressed", G_CALLBACK(OnSpaceHeaderClicked),
+					 headermenu);
+	gtk_widget_add_controller(headerbox, GTK_EVENT_CONTROLLER(click));
+
+	gem_insert_item(headermenu, &(GemMenuItem){-1, "contact-new-symbolic",
+											   "Invite to Space",
+											   GEM_ITEM_NORMAL, (void*)1});
+
+	if (strcmp(spc->owner, curUserID) == 0) {
+		gem_insert_item(headermenu, &(GemMenuItem){-1, NULL, NULL,
+												   GEM_ITEM_SEPARATOR, NULL});
+		gem_insert_item(headermenu,
+						&(GemMenuItem){-1, "emblem-system", "Configure Space",
+									   GEM_ITEM_NORMAL, (void*)2});
+	} else {
+		gem_insert_item(headermenu, &(GemMenuItem){-1, NULL, NULL,
+												   GEM_ITEM_SEPARATOR, NULL});
+		gem_insert_item(headermenu,
+						&(GemMenuItem){-1, "system-log-out-symbolic",
+									   "Leave Space", GEM_ITEM_NORMAL,
+									   (void*)3});
+	}
+
 	gtk_widget_set_size_request(headerlbl, 240, -1);
 	gtk_label_set_ellipsize(GTK_LABEL(headerlbl), PANGO_ELLIPSIZE_END);
 	gtk_label_set_xalign(GTK_LABEL(headerlbl),
@@ -437,7 +479,7 @@ int LoadSpaceChannels(YampChannel** channels, int nchannels) {
 	return G_SOURCE_REMOVE;
 }
 int MainThreadChannelCB(ChannelFetchPayload* dat) {
-	LoadSpaceChannels(dat->channels, dat->nchannels);
+	LoadSpaceChannels(curSpace, dat->channels, dat->nchannels);
 	UpdateSpaceChannelCache(dat->channels, dat->nchannels, curSpace);
 	free(dat);
 	return G_SOURCE_REMOVE;
@@ -674,11 +716,6 @@ void on_dms_btn_clicked(GtkButton* btn, gpointer user_data) {
 						 NULL);
 		gtk_list_box_append(GTK_LIST_BOX(toptabs), friendstab);
 		gtk_box_append(GTK_BOX(ChannelSidebar), toptabs);
-
-
-		GtkWidget* hr = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
-		gtk_box_append(GTK_BOX(ChannelSidebar), hr);
-
 
 		GtkWidget* dmheader_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
 
@@ -1163,28 +1200,32 @@ void onYAMPChannelDeleted(char* id) {
 
 gboolean MainThreadChannelUpdated(YampChannel* heapconv) {
 	if (heapconv->type == YAMP_DM || heapconv->type == YAMP_GC) {
-		if(strcmp(heapconv->id, currentChannel->id) == 0){
+		if (strcmp(heapconv->id, currentChannel->id) == 0) {
 			// update the title if we are on the conversation
-			GtkWidget* title = RecursiveFindWidgetByData(chattitle,"view_id","title_label");
+			GtkWidget* title =
+				RecursiveFindWidgetByData(chattitle, "view_id", "title_label");
 			char* new_name = NULL;
-			if(heapconv->type == YAMP_DM){
+			if (heapconv->type == YAMP_DM) {
 				YampUser* recipient;
-				if(strcmp(heapconv->people[0]->id,curUserID)==0){
-					recipient=heapconv->people[1];
+				if (strcmp(heapconv->people[0]->id, curUserID) == 0) {
+					recipient = heapconv->people[1];
 				} else {
-					recipient=heapconv->people[0];
+					recipient = heapconv->people[0];
 				}
-				new_name = dup0(recipient->displayname ? recipient->displayname : recipient->username);
-			} else if (heapconv->type == YAMP_GC){
+				new_name = dup0(recipient->displayname ? recipient->displayname
+													   : recipient->username);
+			} else if (heapconv->type == YAMP_GC) {
 				// new_name is alr heap here, dont strdup again
-				// the reason we dup0'd the DM name and free'd below is to free this one
-				if(heapconv->name){
+				// the reason we dup0'd the DM name and free'd below is to free
+				// this one
+				if (heapconv->name) {
 					new_name = strdup(heapconv->name);
 				} else {
-					new_name = JoinUsernames(heapconv->people, heapconv->npeople);
+					new_name =
+						JoinUsernames(heapconv->people, heapconv->npeople);
 				}
 			}
-			gtk_label_set_text(GTK_LABEL(title),new_name);
+			gtk_label_set_text(GTK_LABEL(title), new_name);
 			free(new_name);
 		}
 		if (heapconv->type == YAMP_GC &&
@@ -1536,6 +1577,66 @@ void onYAMPProfileUpdated(YampUser* new_profile) {
 	g_idle_add(G_SOURCE_FUNC(ProfileUpdateMainThread),
 			   DupUserObject(new_profile));
 }
+static GtkWidget* FindSpaceRow(const char* id) {
+	for (GtkWidget* r = gtk_widget_get_first_child(GuildList); r;
+		 r = gtk_widget_get_next_sibling(r)) {
+		const char* rid = g_object_get_data(G_OBJECT(r), "id");
+		if (rid && strcmp(rid, id) == 0)
+			return r;
+	}
+	return NULL;
+}
+
+
+static void HeapStr_Replace(char** dst, char** src) {
+	free(*dst);
+	*dst = *src;
+	*src = NULL;
+}
+
+static gboolean ApplySpaceUpdate(gpointer data) {
+	YampSpace* upd = data;
+
+	for (GtkWidget* r = gtk_widget_get_first_child(GuildList); r;
+		 r = gtk_widget_get_next_sibling(r)) {
+		const char* id = g_object_get_data(G_OBJECT(r), "id");
+		if (!id || strcmp(id, upd->id) != 0)
+			continue;
+
+		YampSpace* sp = g_object_get_data(G_OBJECT(r), "space");
+		GtkWidget* btn = g_object_get_data(G_OBJECT(r), "btn");
+		if (!sp || !btn)
+			break;
+
+		gboolean visual = g_strcmp0(sp->icon, upd->icon) != 0 ||
+						  g_strcmp0(sp->displayname, upd->displayname) != 0;
+
+		HeapStr_Replace(&sp->displayname, &upd->displayname);
+		HeapStr_Replace(&sp->description, &upd->description);
+		HeapStr_Replace(&sp->icon, &upd->icon);
+		HeapStr_Replace(&sp->banner, &upd->banner);
+		if (upd->name)
+			HeapStr_Replace(&sp->name, &upd->name);
+		if (upd->owner)
+			HeapStr_Replace(&sp->owner, &upd->owner);
+		sp->type = upd->type;
+
+		if (visual)
+			gtk_button_set_child(GTK_BUTTON(btn), BuildSpaceButtonChild(sp));
+
+		g_object_set_data_full(G_OBJECT(r), "name", g_strdup(sp->name),
+							   g_free);
+		break;
+	}
+
+	FreeSpaceObject(upd);
+	return G_SOURCE_REMOVE;
+}
+
+void onYAMPSpaceUpdated(YampSpace* new_space) {
+	g_idle_add(G_SOURCE_FUNC(ApplySpaceUpdate),
+			   DupSpaceObject(new_space));
+}
 typedef struct {
 	YampUser* usr;
 	char* channel;
@@ -1624,16 +1725,17 @@ static YampEventListener yamp_listener = {
 	.onChannelLeave = onYAMPChannelLeave,
 	.onDisconnected = onYAMPDisconnected,
 	.onProfileUpdated = onYAMPProfileUpdated,
+	.onSpaceUpdated = onYAMPSpaceUpdated,
 	.onMemberJoined = onYAMPMemberJoined,
 	.onMemberLeft = onYAMPMemberLeft,
 };
 
 void ping_play(void) {
-    gtk_media_stream_seek(ping_sfx, 0);
-    gtk_media_stream_play(ping_sfx);
+	gtk_media_stream_seek(ping_sfx, 0);
+	gtk_media_stream_play(ping_sfx);
 }
 void StartMainIMWindow(const YampLoginData* dat) {
-    ping_sfx = gtk_media_file_new_for_resource("/org/yampen/assets/ping.wav");
+	ping_sfx = gtk_media_file_new_for_resource("/org/yampen/assets/ping.wav");
 	gtk_media_stream_set_volume(ping_sfx, 0.5);
 	YAMPRegisterEventListener(&yamp_listener);
 	YampUser* heapusr = DupUserObject(dat->usr);
@@ -1801,13 +1903,22 @@ void StartMainIMWindow(const YampLoginData* dat) {
 	gtk_widget_set_valign(typingindicator, GTK_ALIGN_END);
 	gtk_overlay_add_overlay(GTK_OVERLAY(chatoverlay), typingindicator);
 
-	GtkWidget* replyindbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+	replyindbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
 	replyindicator = gtk_label_new(NULL);
+	gtk_widget_set_hexpand(replyindicator, 1);
 	gtk_widget_set_margin_top(replyindicator, 5);
 	gtk_label_set_yalign(GTK_LABEL(replyindicator), 0.5f);
 	gtk_label_set_xalign(GTK_LABEL(replyindicator), 0.5f);
-	gtk_widget_set_visible(replyindicator, 0);
-	gtk_box_append(GTK_BOX(chatvbox), replyindicator);
+	gtk_widget_set_visible(replyindbox, 0);
+	gtk_box_append(GTK_BOX(replyindbox), replyindicator);
+	GtkWidget* ReplyCloseBtn =
+		gtk_button_new_from_icon_name("window-close-symbolic");
+	gtk_widget_add_css_class(ReplyCloseBtn, "flat");
+	gtk_widget_add_css_class(ReplyCloseBtn, "circular");
+	g_signal_connect(ReplyCloseBtn, "clicked", G_CALLBACK(OnReplyCloseClicked),
+					 NULL);
+	gtk_box_append(GTK_BOX(replyindbox), ReplyCloseBtn);
+	gtk_box_append(GTK_BOX(chatvbox), replyindbox);
 
 
 	AttachementsBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);

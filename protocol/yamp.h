@@ -103,7 +103,7 @@ typedef struct {
     YampUser     *usr;
     YampChannel **conversations; int nconversations;
     YampUser    **friends;       int nfriends;
-    YampSpace   *spaces;        int nspaces;
+    YampSpace   **spaces;        int nspaces;
     YampUser    **incfq;         int fqcount;
     YampUser    **outfq;         int outfqcount;
 } YampLoginData;
@@ -111,7 +111,7 @@ typedef struct {
 
 
 
-typedef void YAMPNewSpaceFn(YampSpace spaces);
+typedef void YAMPNewSpaceFn(YampSpace* spaces);
 typedef void YAMPNewFriendFn(YampUser* friend);
 typedef void YAMPNewChannelFn(YampChannel* channel);
 typedef void YAMPChannelUpdatedFn(YampChannel* ch);
@@ -128,6 +128,7 @@ typedef void YAMPMessageDeletedFn(char* message_id);
 typedef void YAMPChannelJoinedFn(YampUser* user, char* channel_id);
 typedef void YAMPChannelLeaveFn(YampUser* user, char* channel_id);
 typedef void YAMPProfileUpdatedFn(YampUser* new_profile);
+typedef void YAMPSpaceUpdatedFn(YampSpace* new_space);
 typedef void YAMPMemberJoinedFn(YampUser* member, char* gc);
 typedef void YAMPMemberLeftFn(YampUser* member, char* gc);
 
@@ -148,7 +149,9 @@ typedef struct YampEventListener{
     YAMPMessageDeletedFn* onMessageDeleted;
     YAMPChannelJoinedFn* onChannelJoined;
     YAMPChannelLeaveFn* onChannelLeave;
+
     YAMPProfileUpdatedFn* onProfileUpdated;
+    YAMPSpaceUpdatedFn* onSpaceUpdated;
 
     YAMPMemberJoinedFn* onMemberJoined;
     YAMPMemberLeftFn* onMemberLeft;
@@ -210,6 +213,7 @@ int YAMPDeleteChannel(SSL* fd, char* channel, void* callback);
 int YAMPJoinChannel(SSL* fd, char* channel, void* callback);
 int YAMPLeaveChannel(SSL* fd, char* channel, void* callback);
 int YAMPJoinSpace(SSL* fd, char* code, void* callback);
+int YAMPUpdateSpace(SSL* fd, YampSpace* space, void* callback);
 
 // yamp-http
 extern char* YampHTTPAddress;
@@ -234,7 +238,10 @@ void FreeUserObject(YampUser* u);
 YampUser* DupUserObject(YampUser* usr);
 
 // space object helpers
-YampSpace DupSpaceObject(const YampSpace* s);
+YampSpace* DupSpaceObject(YampSpace* s);
+YampSpace** DupSpaceArray(const YampSpace** a, int n);
+void FreeSpaceObject(YampSpace* in);
+void FreeSpaceArray(YampSpace** a, int n);
 
 // channel object helpers
 YampChannel* DupChannelObject(const YampChannel* s);

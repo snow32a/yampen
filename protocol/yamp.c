@@ -99,41 +99,14 @@ static void AddOptionalString(cJSON* obj, const char* key, const char* val) {
 	else
 		cJSON_AddNullToObject(obj, key); // explicit clear
 }
-
-void YampSpaceDupStrings(YampSpace* s) {
-	s->name = dup0(s->name);
-	s->displayname = dup0(s->displayname);
-	s->description = dup0(s->description);
-	s->banner = dup0(s->banner);
-	s->icon = dup0(s->icon);
-}
-YampSpace YampSpaceDupStringless(const YampSpace* s) { return *s; }
-YampSpace DupSpaceObject(const YampSpace* s) {
-	YampSpace c = *s;
-	YampSpaceDupStrings(&c);
-	return c;
-}
-void YampSpaceFreeStrings(YampSpace* s) {
-	free(s->name);
-	free(s->displayname);
-	free(s->description);
-	free(s->banner);
-	free(s->icon);
-}
-YampSpace* YampSpaceArrayDup(const YampSpace* a, int n) {
-	YampSpace* r = malloc(sizeof(YampSpace) * (n ? n : 1));
-	for (int i = 0; i < n; i++)
-		r[i] = DupSpaceObject(&a[i]);
-	return r;
-}
-void YampSpaceArrayFree(YampSpace* a, int n) {
-	if (!a)
+static void AddOptionalInt(cJSON* obj, const char* key, int val) {
+	if (val == (int)YAMP_UNCHANGED)
 		return;
-	for (int i = 0; i < n; i++)
-		YampSpaceFreeStrings(&a[i]);
-	free(a);
+	if (val)
+		cJSON_AddNumberToObject(obj, key, val);
+	else
+		cJSON_AddNullToObject(obj, key); // explicit clear
 }
-
 
 
 char* MakeDMChannel(const char* a, const char* b) {
@@ -168,7 +141,7 @@ static char* JsonStrOrNull(cJSON* obj, const char* key) {
 	return cJSON_IsString(item) ? item->valuestring : NULL;
 }
 
-YampSpace ParseSpaceObject(cJSON* raw) {
+YampSpace* ParseSpaceObject(cJSON* raw) {
 	YampSpace sp = {0};
 
 	char* id = JsonStrOrNull(raw, "id");
@@ -180,11 +153,12 @@ YampSpace ParseSpaceObject(cJSON* raw) {
 	sp.description = dup0(JsonStrOrNull(raw, "description"));
 	sp.banner = dup0(JsonStrOrNull(raw, "banner"));
 	sp.icon = dup0(JsonStrOrNull(raw, "icon"));
+	sp.owner = dup0(JsonStrOrNull(raw, "owner"));
 
 	cJSON* type = cJSON_GetObjectItem(raw, "type");
 	sp.type = cJSON_IsNumber(type) ? type->valueint : 0;
 
-	return sp;
+	return DupSpaceObject(&sp);
 }
 
 
@@ -317,6 +291,59 @@ YampUser* ParseUserJSON(cJSON* rawusr) {
 
 	return DupUserObject(&usr);
 }
+
+
+cJSON* CreateSpaceJSON(YampSpace* in) {
+	if (!in) {
+		return NULL;
+	}
+	cJSON* out = cJSON_CreateObject();
+	AddOptionalString(out, "id", in->id);
+	AddOptionalString(out, "name", in->name);
+	AddOptionalString(out, "display_name", in->displayname);
+	AddOptionalString(out, "icon", in->icon);
+	AddOptionalString(out, "banner", in->banner);
+	AddOptionalString(out, "description", in->description);
+	AddOptionalString(out, "owner", in->owner);
+	AddOptionalInt(out, "type", in->type);
+	return out;
+}
+YampSpace* DupSpaceObject(YampSpace* in) {
+	YampSpace* heapspace = malloc(sizeof(*heapspace));
+	strncpy((heapspace)->id, in->id, 17);
+	heapspace->name = dup0(in->name);
+	heapspace->displayname = dup0(in->displayname);
+	heapspace->icon = dup0(in->icon);
+	heapspace->banner = dup0(in->banner);
+	heapspace->description = dup0(in->description);
+	heapspace->owner = dup0(in->owner);
+	heapspace->type = in->type;
+	return heapspace;
+}
+YampSpace** DupSpaceArray(const YampSpace** a, int n) {
+	YampSpace** r = malloc(sizeof(YampSpace*) * (n ? n : 1));
+	for (int i = 0; i < n; i++)
+		r[i] = DupSpaceObject(a[i]);
+	return r;
+}
+
+void FreeSpaceObject(YampSpace* in) {
+	free(in->name);
+	free(in->displayname);
+	free(in->icon);
+	free(in->banner);
+	free(in->description);
+	free(in->owner);
+	free(in);
+}
+void FreeSpaceArray(YampSpace** a, int n) {
+	if (!a)
+		return;
+	for (int i = 0; i < n; i++)
+		FreeSpaceObject(a[i]);
+	free(a);
+}
+
 
 YampChannel* RecursiveParseChannel(const cJSON* raw) {
 	if (!cJSON_IsObject(raw))
@@ -795,7 +822,7 @@ void HandleResponse(cJSON* srvr, CallbackStackEntry* callback_entry,
 			malloc(sizeof(YampUser*) * (nincfq ? nincfq : 1));
 		YampUser** outgoing_fq =
 			malloc(sizeof(YampUser*) * (noutfq ? noutfq : 1));
-		YampSpace* spaces = malloc(sizeof(YampSpace) * (nspaces ? nspaces : 1));
+		YampSpace** spaces = malloc(sizeof(YampSpace*) * (nspaces ? nspaces : 1));
 		YampChannel** convs =
 			malloc(sizeof(YampChannel) * (nconvs ? nconvs : 1));
 		YampUser** friends =
@@ -963,9 +990,9 @@ void* YAMPRecvLoop(void* fd) {
 	char* payload;
 	while (1) {
 		if (TLSYAMPRecv(fd, &payload, &len)) {
-			#ifdef YAMP_DEBUG_NET
-				printf("[YAMP/net/srv_response] %s\n",payload);
-			#endif
+#ifdef YAMP_DEBUG_NET
+			printf("[YAMP/net/srv_response] %s\n", payload);
+#endif
 			cJSON* srvr = cJSON_Parse(payload);
 			cJSON* type = cJSON_GetObjectItem(srvr, "type");
 			int reqid =
@@ -1040,7 +1067,7 @@ void* YAMPRecvLoop(void* fd) {
 					}
 
 				} else if (strcmp(eventname, "NewSpace") == 0) {
-					YampSpace space = ParseSpaceObject(eventdata);
+					YampSpace* space = ParseSpaceObject(eventdata);
 
 					for (YampEventListener* l = EventListeners; l;
 						 l = l->next) {
@@ -1048,8 +1075,7 @@ void* YAMPRecvLoop(void* fd) {
 							l->onNewSpace(space);
 					}
 
-					YampSpaceFreeStrings(&space);
-
+					FreeSpaceObject(space);
 				} else if (strcmp(eventname, "NewFriend") == 0) {
 					YampUser* user = ParseUserJSON(eventdata);
 
@@ -1152,6 +1178,16 @@ void* YAMPRecvLoop(void* fd) {
 					}
 
 					FreeUserObject(user);
+				} else if (strcmp(eventname, "SpaceUpdate") == 0) {
+					YampSpace* space = ParseSpaceObject(eventdata);
+
+					for (YampEventListener* l = EventListeners; l;
+						 l = l->next) {
+						if (l->onSpaceUpdated)
+							l->onSpaceUpdated(space);
+					}
+
+					FreeSpaceObject(space);
 				} else if (strcmp(eventname, "MemberJoined") == 0) {
 					char* channel = cJSON_GetObjectItem(eventdata, "channel_id")
 										->valuestring;
@@ -1417,8 +1453,8 @@ int YAMPListConversations(SSL* fd, void* callback) {
 }
 // the message type here is slimmed, only relevant fields are used, you dont
 // have to fill most of the fields
-int YAMPSendMessage(SSL* fd, char* where, YampMessage* msg, int MentionReply, int nonce,
-					void* callback) {
+int YAMPSendMessage(SSL* fd, char* where, YampMessage* msg, int MentionReply,
+					int nonce, void* callback) {
 	cJSON* data = cJSON_CreateObject();
 	cJSON_AddStringToObject(data, "channel", where);
 	cJSON_AddStringToObject(data, "content", msg->content);
@@ -1438,7 +1474,7 @@ int YAMPSendMessage(SSL* fd, char* where, YampMessage* msg, int MentionReply, in
 			cJSON_AddItemToArray(mentions, CreateMentionJSON(msg->mentions[i]));
 		cJSON_AddItemToObject(data, "mentions", mentions);
 	}
-	if(MentionReply){
+	if (MentionReply) {
 		cJSON_AddBoolToObject(data, "mention_reply", MentionReply);
 	}
 	cJSON_AddNumberToObject(data, "nonce", nonce);
@@ -1541,6 +1577,12 @@ int YAMPUpdateUserProfile(SSL* fd, YampUser* usr, void* callback) {
 	cJSON* data = cJSON_CreateObject();
 	cJSON_AddItemToObject(data, "profile", CreateUserJSON(usr));
 	YAMPSendRequest(fd, "UpdateUserProfile", data, callback, NULL);
+	return 1;
+}
+int YAMPUpdateSpace(SSL* fd, YampSpace* space, void* callback) {
+	cJSON* data = cJSON_CreateObject();
+	cJSON_AddItemToObject(data, "space", CreateSpaceJSON(space));
+	YAMPSendRequest(fd, "UpdateSpace", data, callback, NULL);
 	return 1;
 }
 int YAMPStartDM(SSL* fd, char* targetusr, void* callback) {

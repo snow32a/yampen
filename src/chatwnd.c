@@ -1,4 +1,4 @@
-#include "gdk-pixbuf/gdk-pixbuf.h"
+#include <gdk-pixbuf/gdk-pixbuf.h>
 #include "gio/gmenu.h"
 #include "glib-object.h"
 #include "glib.h"
@@ -403,14 +403,15 @@ static void MdApply(GtkTextBuffer* b, const char* tag, int start_off) {
 static void MdAppend(GtkTextBuffer* b, const char* s) {
 	GtkTextIter e;
 	gtk_text_buffer_get_end_iter(b, &e);
-	gtk_text_buffer_insert(b, &e, s, -1);
+	if(s)
+		gtk_text_buffer_insert(b, &e, s, -1);
 }
 static void MdPositionMention(GtkTextView* vw, GtkWidget* pill, int off) {
 	int h;
 	GtkTextBuffer* buf = gtk_text_view_get_buffer(vw);
 	gtk_widget_measure(pill, GTK_ORIENTATION_VERTICAL, -1, NULL, &h, NULL, NULL);
 
-	PangoContext* pc = gtk_widget_get_pango_context(GTK_WIDGET(buf));
+	PangoContext* pc = gtk_widget_get_pango_context(GTK_WIDGET(vw));
 	PangoFontMetrics* m = pango_context_get_metrics(pc, NULL, NULL);
 	int asc = pango_font_metrics_get_ascent(m);
 	int desc = pango_font_metrics_get_descent(m);
@@ -609,17 +610,15 @@ void ClearReply(void) {
 	}
 	FreeMessageObject(ReplyingToMsg);
 	isReplying = 0;
-	if (replyindicator)
-		gtk_widget_set_visible(replyindicator, 0);
+	if (replyindbox)
+		gtk_widget_set_visible(replyindbox, 0);
 	ReplyingToMsg = NULL;
 }
-void MsgContextMenuCB(GtkListBox* lbox, GtkListBoxRow* lrow, void* data) {
-	void* idx = g_object_get_data(G_OBJECT(lrow), "idx");
-	GtkPopover* popover = g_object_get_data(G_OBJECT(lbox), "popover");
-	GObject* row = g_object_get_data(G_OBJECT(lbox), "msg_row");
-	YampMessage* msg = g_object_get_data(row, "msg_obj");
+void MsgContextMenuCB(GemMenu* menu, GemMenuItem* row) {
+	void* idx = row->data;
+	GObject* grow = g_object_get_data(G_OBJECT(menu->popover), "msg_row");
+	YampMessage* msg = g_object_get_data(grow, "msg_obj");
 	if (!msg) {
-		gtk_popover_popdown(popover);
 		return;
 	}
 
@@ -635,11 +634,11 @@ void MsgContextMenuCB(GtkListBox* lbox, GtkListBoxRow* lrow, void* data) {
 		char* lbltext = g_markup_printf_escaped("Reply to <b>%s</b>", who);
 		gtk_label_set_markup(GTK_LABEL(replyindicator), lbltext);
 		g_free(lbltext);
-		gtk_widget_set_visible(replyindicator, 1);
+		gtk_widget_set_visible(replyindbox, 1);
 		break;
 	}
 	case 1: // Copy Text
-		gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(lbox)),
+		gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(menu->lbox)),
 							   msg->content ? msg->content : "");
 		break;
 	case 2: // Edit Message
@@ -649,68 +648,46 @@ void MsgContextMenuCB(GtkListBox* lbox, GtkListBoxRow* lrow, void* data) {
 		YAMPDeleteMessage(mainsock, msg->id, NULL);
 		break;
 	case 4: // Copy ID
-		gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(lbox)),
+		gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(menu->lbox)),
 							   msg->id);
 		break;
 	}
-	gtk_popover_popdown(popover);
 }
 void HandleMsgContextMenu(GtkGestureClick* gesture, int n_press, double x,
 						  double y, gpointer user_data) {
 	GtkWidget* row =
 		gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
-	GtkPopover* pop;
 	int own = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(row), "own"));
-	pop = GTK_POPOVER(gtk_popover_new());
+	GemMenu* menu = gem_context_menu_new(row,MsgContextMenuCB);
 
+	g_object_set_data(G_OBJECT(menu->popover), "msg_row", row);
 
-	GtkWidget* list = gtk_list_box_new();
-	g_object_set_data(G_OBJECT(list), "msg_row", row);
-	g_object_set_data(G_OBJECT(list), "popover", pop);
-	g_signal_connect(list, "row-activated", G_CALLBACK(MsgContextMenuCB), NULL);
-	gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
-	gtk_list_box_set_activate_on_single_click(GTK_LIST_BOX(list), TRUE);
-
-	GemMenu menu = {.lbox = GTK_LIST_BOX(list)};
-	gem_insert_item(&menu, &(GemMenuItem){.idx = (void*)0,
+	gem_insert_item(menu, &(GemMenuItem){.data = (void*)0,
 										  .icon = "mail-reply-sender-symbolic",
 										  .lbl = "Reply",
 										  .type = GEM_ITEM_NORMAL});
-	gem_insert_item(&menu, &(GemMenuItem){.idx = (void*)1,
+	gem_insert_item(menu, &(GemMenuItem){.data = (void*)1,
 										  .icon = "text-x-generic-symbolic",
 										  .lbl = "Copy Text",
 										  .type = GEM_ITEM_NORMAL});
 	if (own) {
-		gem_insert_item(&menu, &(GemMenuItem){.idx = (void*)2,
+		gem_insert_item(menu, &(GemMenuItem){.data = (void*)2,
 											  .icon = "document-edit-symbolic",
 											  .lbl = "Edit Message",
 											  .type = GEM_ITEM_NORMAL});
-		gem_insert_item(&menu, &(GemMenuItem){.type = GEM_ITEM_SEPARATOR});
-		gem_insert_item(&menu, &(GemMenuItem){.idx = (void*)3,
+		gem_insert_item(menu, &(GemMenuItem){.type = GEM_ITEM_SEPARATOR});
+		gem_insert_item(menu, &(GemMenuItem){.data = (void*)3,
 											  .icon = "edit-delete-symbolic",
 											  .lbl = "Delete Message",
 											  .type = GEM_ITEM_NORMAL});
 	}
-	gem_insert_item(&menu, &(GemMenuItem){.type = GEM_ITEM_SEPARATOR});
-	gem_insert_item(&menu, &(GemMenuItem){.idx = (void*)4,
+	gem_insert_item(menu, &(GemMenuItem){.type = GEM_ITEM_SEPARATOR});
+	gem_insert_item(menu, &(GemMenuItem){.data = (void*)4,
 										  .icon = "text-x-generic-symbolic",
 										  .lbl = "Copy ID",
 										  .type = GEM_ITEM_NORMAL});
 
-	gtk_popover_set_child(GTK_POPOVER(pop), list);
-
-	gtk_popover_set_has_arrow(pop, FALSE);
-	gtk_widget_set_parent(GTK_WIDGET(pop), row);
-	g_signal_connect_swapped(row, "destroy", G_CALLBACK(gtk_widget_unparent),
-							 pop);
-
-
-	GdkRectangle rect = {.x = (int)x, .y = (int)y, .width = 1, .height = 1};
-
-	gtk_popover_set_pointing_to(pop, &rect);
-	gtk_popover_set_position(pop, GTK_POS_BOTTOM);
-	gtk_widget_set_halign(GTK_WIDGET(pop), GTK_ALIGN_START);
-	gtk_popover_popup(pop);
+	gem_context_menu_popup(menu,x,y);
 }
 
 void DeleteCallback(GSimpleAction* action, GVariant* parameter,

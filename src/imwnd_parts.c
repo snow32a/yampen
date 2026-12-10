@@ -20,6 +20,7 @@ GtkWidget* ListTitle;
 GtkWidget* suvbox;
 GtkWidget* chattitle;
 GtkWidget* typingindicator;
+GtkWidget* replyindbox;
 GtkWidget* replyindicator;
 GtkWidget* AttachementsBox;
 GtkWidget* memberlist = NULL;

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <avatar.h>
 #include <helpers.h>
+#include <imwnd.h>
 
 typedef struct {
 	char* gc_id;
@@ -61,20 +62,72 @@ static void OnPickPfp(GtkButton* btn, gpointer data) {
 	g_object_unref(fd);
 }
 
+typedef struct {
+	unsigned char* data;
+	int len;
+	char* gc_id;
+} GCIconUploadCtx;
+
+void OnGCIconUploaded(char* url, int success, void* userdat) {
+	GCIconUploadCtx* ctx = userdat;
+
+	if (success && url) {
+		YAMPGCEdit(mainsock, ctx->gc_id, NULL, url, NULL, NULL);
+	} else {
+		g_warning("GC icon upload failed");
+	}
+	free(ctx->gc_id);
+	g_free(ctx->data);
+	g_free(ctx);
+}
+gboolean StartGCIconUpload(const char* path, char* gc_id) {
+	unsigned char* data = NULL;
+	gsize len = 0;
+	GError* err = NULL;
+
+	if (!g_file_get_contents(path, (gchar**)&data, &len, &err)) {
+		g_warning("failed to get gc icon %s: %s", path, err->message);
+		g_clear_error(&err);
+		return FALSE;
+	}
+	gboolean uncertain = FALSE;
+	char* ctype = g_content_type_guess(path, data, len, &uncertain);
+	char* mime = g_content_type_get_mime_type(ctype);
+	g_free(ctype);
+
+	if (!mime || strncmp(mime, "image/", 6) != 0) {
+		g_warning("%s isnt an image (%s)", path, mime ? mime : "unknown");
+		g_free(mime);
+		g_free(data);
+		return FALSE;
+	}
+
+	GCIconUploadCtx* ctx = g_new0(GCIconUploadCtx, 1);
+	ctx->gc_id = strdup(gc_id);
+	ctx->data = data;
+	ctx->len = (int)len;
+
+	YAMPUploadFile(mainsock, mime, ctx->data, ctx->len, OnGCIconUploaded, ctx);
+	g_free(mime);
+	return TRUE;
+}
 static void OnApply(GtkButton* btn, gpointer data) {
 	GCEditDialog* d = data;
-	const char* name = gtk_editable_get_text(GTK_EDITABLE(d->name_entry));
 
 	gtk_widget_set_sensitive(d->apply_btn, FALSE);
 	char* icon = YAMP_UNCHANGED;
-	
+
 	const char* cur = gtk_editable_get_text(GTK_EDITABLE(d->name_entry));
-	if(strlen(cur)==0){
-		cur=NULL;
+	if (strlen(cur) == 0) {
+		cur = NULL;
 	}
 
 	YAMPGCEdit(mainsock, d->gc_id, cur, icon, NULL, NULL);
-	gtk_window_destroy(GTK_WINDOW(d->window));
+	if (d->pending_pfp) {
+		StartGCIconUpload(d->pending_pfp, d->gc_id);
+	} else {
+		gtk_window_destroy(GTK_WINDOW(d->window));
+	}
 }
 
 static void OnClose(GtkButton* btn, gpointer data) {
@@ -82,6 +135,14 @@ static void OnClose(GtkButton* btn, gpointer data) {
 }
 
 void SpawnGCEdit(GtkWindow* parent, const char* gc_id) {
+	YampChannel* conv = NULL;
+	for (int i = 0; i < ncached_convs; i++) {
+		if (strcmp(gc_id, cached_convs[i]->id) == 0) {
+			conv = cached_convs[i];
+			break;
+		}
+	}
+
 	GCEditDialog* d = g_new0(GCEditDialog, 1);
 	d->gc_id = strdup(gc_id);
 
@@ -103,13 +164,26 @@ void SpawnGCEdit(GtkWindow* parent, const char* gc_id) {
 	GtkWidget* row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
 	gtk_box_append(GTK_BOX(box), row);
 
-	char pfppath[38];
-	snprintf(pfppath, sizeof pfppath, "/org/yampen/assets/pfps/default%d.png",
-			 GetDefaultPfp((char*)gc_id));
-	d->pfp_img = gtk_image_new_from_resource(pfppath);
-	gtk_image_set_pixel_size(GTK_IMAGE(d->pfp_img), 80);
-	gtk_widget_add_css_class(d->pfp_img, "avatar");
-	gtk_widget_set_overflow(d->pfp_img, GTK_OVERFLOW_HIDDEN);
+
+	GtkWidget* Pfp;
+	if (conv && conv->icon && strlen(conv->icon)) {
+		Pfp = gtk_image_new();
+		gtk_widget_add_css_class(Pfp, "avatar");
+		gtk_widget_set_overflow(Pfp, GTK_OVERFLOW_HIDDEN);
+
+		char* fetchurl = ProcessAttachmentURL(conv->icon);
+		char* pfp_path = AvatarCachePath(fetchurl);
+		LoadAvatarAsync(Pfp, fetchurl, pfp_path, 80);
+		free(fetchurl);
+	} else {
+		char pfppath[37];
+		sprintf(pfppath, "/org/yampen/assets/pfps/default%i.png",
+				GetDefaultPfp(gc_id));
+		Pfp = gtk_image_new_from_resource(pfppath);
+		gtk_widget_add_css_class(Pfp, "avatar");
+		gtk_widget_set_overflow(Pfp, GTK_OVERFLOW_HIDDEN);
+	}
+	d->pfp_img = Pfp;
 
 	GtkWidget* pfp_btn = gtk_button_new();
 	gtk_button_set_child(GTK_BUTTON(pfp_btn), d->pfp_img);
@@ -132,7 +206,9 @@ void SpawnGCEdit(GtkWindow* parent, const char* gc_id) {
 	gtk_entry_set_placeholder_text(GTK_ENTRY(d->name_entry), "Unnamed group");
 	gtk_widget_set_hexpand(d->name_entry, TRUE);
 	gtk_box_append(GTK_BOX(fields), d->name_entry);
-	d->initial_name = "";
+	d->initial_name = conv ? conv->name : "";
+	gtk_entry_buffer_set_text(gtk_entry_get_buffer(GTK_ENTRY(d->name_entry)),
+							  d->initial_name, -1);
 
 	gtk_box_append(GTK_BOX(row), fields);
 

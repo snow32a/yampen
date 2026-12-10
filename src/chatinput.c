@@ -3,6 +3,7 @@
 #include "emojipopover.h"
 #include "globals.h"
 #include "imwnd.h"
+#include "imwnd_parts.h"
 #include "hashtables.h"
 #include <chatwnd.h>
 #include <mention_popover.h>
@@ -69,7 +70,7 @@ int TypingStopped = 1; // Immediately send the event no matter what
 #define OBJ_REPLACEMENT 0xFFFC
 
 char* ChatInput_GetStrValue(GtkTextBuffer* b, const GtkTextIter* start,
-                     const GtkTextIter* end) {
+							const GtkTextIter* end) {
 	GString* out = g_string_new(NULL);
 	GtkTextIter i = *start;
 
@@ -86,7 +87,8 @@ char* ChatInput_GetStrValue(GtkTextBuffer* b, const GtkTextIter* start,
 				if (id)
 					g_string_append_printf(out, "<@%s>", id);
 				else
-					g_string_append(out, g_object_get_data(G_OBJECT(a), "mention-text"));
+					g_string_append(
+						out, g_object_get_data(G_OBJECT(a), "mention-text"));
 			}
 			gtk_text_iter_forward_char(&i);
 			continue;
@@ -94,7 +96,7 @@ char* ChatInput_GetStrValue(GtkTextBuffer* b, const GtkTextIter* start,
 
 		GtkTextIter run_end = i;
 		while (gtk_text_iter_compare(&run_end, end) < 0 &&
-		       gtk_text_iter_get_char(&run_end) != OBJ_REPLACEMENT)
+			   gtk_text_iter_get_char(&run_end) != OBJ_REPLACEMENT)
 			gtk_text_iter_forward_char(&run_end);
 
 		char* chunk = gtk_text_buffer_get_text(b, &i, &run_end, TRUE);
@@ -104,7 +106,14 @@ char* ChatInput_GetStrValue(GtkTextBuffer* b, const GtkTextIter* start,
 	}
 	return g_string_free(out, FALSE);
 }
+void OnReplyCloseClicked(GtkButton* btn, void* dat) {
+	if (isReplying) {
+		gtk_widget_set_visible(replyindbox, 0);
+		isReplying = 0;
+	}
 
+	ReplyingToMsg = NULL;
+}
 int EntryKeyHandler(GtkEventControllerKey* controller, guint keyval,
 					guint keycode, GdkModifierType state, gpointer user_data) {
 	if (((time(NULL) - LastTypedAt > 5) || TypingStopped) && currentChannel) {
@@ -128,8 +137,11 @@ int EntryKeyHandler(GtkEventControllerKey* controller, guint keyval,
 			return GDK_EVENT_STOP;
 		}
 		if (mention_payload->count > 0) {
-			MentionPopoverInsert(mention_payload, g_object_get_data(
-								   G_OBJECT(mention_payload->btns[mention_payload->sel]), "user_id"));
+			MentionPopoverInsert(
+				mention_payload,
+				g_object_get_data(
+					G_OBJECT(mention_payload->btns[mention_payload->sel]),
+					"user_id"));
 			return GDK_EVENT_STOP;
 		}
 
@@ -225,7 +237,7 @@ int EntryKeyHandler(GtkEventControllerKey* controller, guint keyval,
 		free(content);
 
 		if (isReplying) {
-			gtk_widget_set_visible(replyindicator, 0);
+			gtk_widget_set_visible(replyindbox, 0);
 			isReplying = 0;
 		}
 
@@ -284,7 +296,8 @@ int EntryKeyHandler(GtkEventControllerKey* controller, guint keyval,
 		}
 
 		if (ok)
-			mention_payload->mark = gtk_text_buffer_create_mark(buf, NULL, &it, TRUE);
+			mention_payload->mark =
+				gtk_text_buffer_create_mark(buf, NULL, &it, TRUE);
 
 		return FALSE;
 	} else if (emoji->count > 0 &&
@@ -304,9 +317,11 @@ int EntryKeyHandler(GtkEventControllerKey* controller, guint keyval,
 
 		gboolean down = (keyval == GDK_KEY_Down || keyval == GDK_KEY_KP_Down);
 
-		MentionPopoverSelect(mention_payload,
-					down ? (mention_payload->sel + 1) % mention_payload->count
-						 : (mention_payload->sel + mention_payload->count - 1) % mention_payload->count);
+		MentionPopoverSelect(
+			mention_payload,
+			down ? (mention_payload->sel + 1) % mention_payload->count
+				 : (mention_payload->sel + mention_payload->count - 1) %
+					   mention_payload->count);
 
 		return GDK_EVENT_STOP;
 	} else if (keyval == GDK_KEY_Escape && emoji->mark) {

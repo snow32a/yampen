@@ -173,7 +173,7 @@ static gboolean UnlockDefaultKeyring(void)
 {
     GError* error = NULL;
     SecretService* service =
-        secret_service_get_sync(SECRET_SERVICE_LOAD_COLLECTIONS, NULL, &error);
+        secret_service_get_sync(SECRET_SERVICE_NONE, NULL, &error);
 
     if (!service) {
         fprintf(stderr, "Secret Service: %s\n",
@@ -384,6 +384,9 @@ gboolean FinishAuth(gpointer data) {
 	StartMainIMWindow(data);
 	free(data);
 	CloseLoginDialog(NULL);
+	// freeing it and also NULLing it so we cant double-free this in the other uses
+	free(srvToSave);
+	srvToSave = NULL;
 	return G_SOURCE_REMOVE;
 }
 gboolean AuthFail(gpointer data)
@@ -419,7 +422,7 @@ gboolean AuthFail(gpointer data)
     return G_SOURCE_REMOVE;
 }
 gboolean ErrorOnRegisterFail(void* data) {
-	GtkAlertDialog* dialog = gtk_alert_dialog_new("Failed to register!");
+	ShowAlert("Failed to register!");
 	return G_SOURCE_REMOVE;
 }
 
@@ -503,7 +506,7 @@ void cb_RegisterBtn(GtkWidget* self, gpointer UserData) {
 								 "you have chosen might be down"),
 			GTK_WINDOW(login_window));
 	}
-	srvToSave=server;
+	srvToSave=strdup(server);
 	YAMPRegister(mainsock, email, username, passwd, "Yampen @ Desktop", 0,
 				 onYAMPRegisterResult);
 }
@@ -551,7 +554,7 @@ GCallback cb_LoginBtn(GtkWidget* self, gpointer UserData) {
 			GTK_WINDOW(login_window));
 	}
 	YAMPLogin(mainsock, email, passwd, "Yampen @ PC", 0, onYAMPLoginResult);
-	srvToSave=server;
+	srvToSave=strdup(server);
 }
 gboolean ErrorOnLoginFail(gpointer data) {
 	if (autoLoginPending && login_window == NULL) {
@@ -584,8 +587,9 @@ void DisplayLoginDialog(GtkApplication* app)
                 if (token) {
                     autoLoginPending = 1;
 
-                    g_free(srvToSave);
-                    srvToSave = g_strdup(saved.server);
+					if(srvToSave)
+                    	free(srvToSave);
+                    srvToSave = strdup(saved.server);
 
                     YAMPAuth(mainsock, token, onYAMPAuth);
 

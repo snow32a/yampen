@@ -194,13 +194,6 @@ separator {
     padding: 8px;
 }
 
-.menu_listboxrow{
-    padding:4px;
-}
-.menu_listboxrow:hover{
-    background-color: @theme_selected_bg_color;
-    color: #ffffff;
-}
 .mention {
     color: rgb(240, 146, 146);
     background: #f2585840;

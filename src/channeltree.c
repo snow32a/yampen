@@ -440,10 +440,12 @@ int InsertConvIntoList(YampChannel* conv) {
 		gtk_label_set_xalign(GTK_LABEL(LBRowLabel), 0.0f);
 		GtkWidget* Pfp;
 		if (conv->icon) {
-			char pfppath[37];
-			sprintf(pfppath, "/org/yampen/assets/pfps/default%i.png",
-					GetDefaultPfp(conv->id));
-			Pfp = gtk_image_new_from_resource(pfppath);
+			char* url = ProcessAttachmentURL(conv->icon);
+			char* pfp_path = AvatarCachePath(url);
+			Pfp = gtk_image_new();
+			LoadAvatarAsync(Pfp, url, pfp_path, 32);
+			free(url);
+			InsertPfpPath(conv->id, pfp_path);
 		} else {
 			char pfppath[37];
 			sprintf(pfppath, "/org/yampen/assets/pfps/default%i.png",
@@ -479,7 +481,6 @@ int InsertConvIntoList(YampChannel* conv) {
 }
 int ModifyConvInList(YampChannel* ch) {
 	if (ch->type == YAMP_GC) {
-		printf("GC ID %s\n", ch->name);
 		GtkWidget* row =
 			RecursiveFindWidgetByData(ChannelSidebar, "id", ch->id);
 		if (!row) {

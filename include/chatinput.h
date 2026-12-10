@@ -7,7 +7,7 @@ typedef struct {
     EmojiPayload* emoji;
     MentionPayload* mention_payload;
 } EKeyPayload;
-
+void OnReplyCloseClicked(GtkButton* btn, void* dat);
 int EntryKeyHandler(GtkEventControllerKey *controller, guint keyval,
                     guint keycode, GdkModifierType state,
                     gpointer user_data);

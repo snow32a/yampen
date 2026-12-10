@@ -1,0 +1,1 @@
+void LaunchSpaceSettings(char* space_id);

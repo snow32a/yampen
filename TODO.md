@@ -14,7 +14,7 @@ Will get implemented in unordered ways
 - [ ] GIF embeds and selector (C)
 - [ ] Video & Audio embeds (C)
 - [ ] Rich embeds (C)
-- [ ] Video & Audio attachments (C)
+- [ ] Video & Audio attachements (C)
 - [ ] Upload status (C)
 - [ ] Editing messages (P)
 - [ ] Not snapping bottom upon deletes (C)
@@ -24,9 +24,9 @@ Will get implemented in unordered ways
 - [ ] Webhooks (P)
 
 ### Presence and notifications
-- [ ] Ping sounds (C)
 - [ ] DnD and Development statuses (C)
-- [ ] Desktop notifications (C)
+- [ ] Windows desktop notifications (C)
+- [ ] Tray (C)
 
 ### Big features
 - [ ] Calls (P)
