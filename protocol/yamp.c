@@ -80,6 +80,10 @@ static pthread_once_t SendOnce = PTHREAD_ONCE_INIT;
 
 CallbackStackEntry* CallbackStack = NULL;
 YampEventListener* EventListeners = NULL;
+int ParseChannelArray(const cJSON* arr, YampChannel*** out);
+int ParseRoleArray(const cJSON* arr, YampRole*** out);
+YampRole** DupRoleArray(YampRole* const* a, int n);
+void FreeRoleArray(YampRole** arr, int n);
 
 
 
@@ -146,19 +150,26 @@ YampSpace* ParseSpaceObject(cJSON* raw) {
 
 	char* id = JsonStrOrNull(raw, "id");
 	if (id)
-		CopyID(sp.id, sizeof sp.id, JsonStrOrNull(raw, "id"));
+		CopyID(sp.id, sizeof sp.id, id);
 
-	sp.name = dup0(JsonStrOrNull(raw, "name"));
-	sp.displayname = dup0(JsonStrOrNull(raw, "display_name"));
-	sp.description = dup0(JsonStrOrNull(raw, "description"));
-	sp.banner = dup0(JsonStrOrNull(raw, "banner"));
-	sp.icon = dup0(JsonStrOrNull(raw, "icon"));
-	sp.owner = dup0(JsonStrOrNull(raw, "owner"));
+	sp.name = JsonStrOrNull(raw, "name");
+	sp.displayname = JsonStrOrNull(raw, "display_name");
+	sp.description = JsonStrOrNull(raw, "description");
+	sp.banner = JsonStrOrNull(raw, "banner");
+	sp.icon = JsonStrOrNull(raw, "icon");
+	sp.owner = JsonStrOrNull(raw, "owner");
 
 	cJSON* type = cJSON_GetObjectItem(raw, "type");
 	sp.type = cJSON_IsNumber(type) ? type->valueint : 0;
 
-	return DupSpaceObject(&sp);
+	YampSpace* out = DupSpaceObject(&sp);
+	out->nRoles = ParseRoleArray(cJSON_GetObjectItem(raw, "roles"), &out->roles);
+	out->nOwnRoles =
+		ParseRoleArray(cJSON_GetObjectItem(raw, "own_roles"), &out->ownRoles);
+	out->nChannels =
+		ParseChannelArray(cJSON_GetObjectItem(raw, "channels"), &out->channels);
+
+	return out;
 }
 
 
@@ -309,8 +320,8 @@ cJSON* CreateSpaceJSON(YampSpace* in) {
 	return out;
 }
 YampSpace* DupSpaceObject(YampSpace* in) {
-	YampSpace* heapspace = malloc(sizeof(*heapspace));
-	strncpy((heapspace)->id, in->id, 17);
+	YampSpace* heapspace = calloc(1, sizeof(*heapspace));
+	strncpy(heapspace->id, in->id, 17);
 	heapspace->name = dup0(in->name);
 	heapspace->displayname = dup0(in->displayname);
 	heapspace->icon = dup0(in->icon);
@@ -318,16 +329,30 @@ YampSpace* DupSpaceObject(YampSpace* in) {
 	heapspace->description = dup0(in->description);
 	heapspace->owner = dup0(in->owner);
 	heapspace->type = in->type;
+
+	if (in->roles && in->nRoles > 0) {
+		heapspace->roles = DupRoleArray(in->roles, in->nRoles);
+		heapspace->nRoles = heapspace->roles ? in->nRoles : 0;
+	}
+	if (in->ownRoles && in->nOwnRoles > 0) {
+		heapspace->ownRoles = DupRoleArray(in->ownRoles, in->nOwnRoles);
+		heapspace->nOwnRoles = heapspace->ownRoles ? in->nOwnRoles : 0;
+	}
+	if (in->channels && in->nChannels > 0) {
+		heapspace->channels = DupChannelArray(in->channels, in->nChannels);
+		heapspace->nChannels = heapspace->channels ? in->nChannels : 0;
+	}
 	return heapspace;
-}
-YampSpace** DupSpaceArray(const YampSpace** a, int n) {
-	YampSpace** r = malloc(sizeof(YampSpace*) * (n ? n : 1));
-	for (int i = 0; i < n; i++)
-		r[i] = DupSpaceObject(a[i]);
-	return r;
 }
 
 void FreeSpaceObject(YampSpace* in) {
+	if (!in)
+		return;
+	FreeRoleArray(in->roles, in->nRoles);
+	FreeRoleArray(in->ownRoles, in->nOwnRoles);
+	for (int i = 0; i < in->nChannels; i++)
+		FreeChannelObject(in->channels[i]);
+	free(in->channels);
 	free(in->name);
 	free(in->displayname);
 	free(in->icon);
@@ -335,6 +360,12 @@ void FreeSpaceObject(YampSpace* in) {
 	free(in->description);
 	free(in->owner);
 	free(in);
+}
+YampSpace** DupSpaceArray(const YampSpace** a, int n) {
+	YampSpace** r = malloc(sizeof(YampSpace*) * (n ? n : 1));
+	for (int i = 0; i < n; i++)
+		r[i] = DupSpaceObject(a[i]);
+	return r;
 }
 void FreeSpaceArray(YampSpace** a, int n) {
 	if (!a)
@@ -482,6 +513,114 @@ void FreeChannelArray(YampChannel** ch, int n) {
 	for (int i = 0; i < n; i++) {
 		FreeChannelObject(ch[i]);
 	}
+}
+
+void FreeRoleObject(YampRole* r) {
+	if (!r)
+		return;
+	free(r->name);
+	free(r);
+}
+void FreeRoleArray(YampRole** arr, int n) {
+	if (!arr)
+		return;
+	for (int i = 0; i < n; i++)
+		FreeRoleObject(arr[i]);
+	free(arr);
+}
+YampRole* DupRoleObject(const YampRole* in) {
+	if (!in)
+		return NULL;
+	YampRole* r = malloc(sizeof *r);
+	if (!r)
+		return NULL;
+	*r = *in;
+	r->name = dup0(in->name);
+	return r;
+}
+YampRole** DupRoleArray(YampRole* const* a, int n) {
+	YampRole** r = calloc(n ? n : 1, sizeof *r);
+	if (!r)
+		return NULL;
+	for (int i = 0; i < n; i++)
+		r[i] = DupRoleObject(a[i]);
+	return r;
+}
+
+// server sends perms as a decimal string, since a full uint64 doesn't fit in
+// a JSON double
+YampRole* ParseRoleJSON(const cJSON* raw) {
+	if (!cJSON_IsObject(raw))
+		return NULL;
+	const cJSON* id = cJSON_GetObjectItem(raw, "id");
+	if (!cJSON_IsString(id) || !id->valuestring)
+		return NULL;
+
+	YampRole* r = calloc(1, sizeof *r);
+	if (!r)
+		return NULL;
+	snprintf(r->id, sizeof r->id, "%s", id->valuestring);
+
+	const cJSON* name = cJSON_GetObjectItem(raw, "name");
+	const cJSON* idx = cJSON_GetObjectItem(raw, "index");
+	const cJSON* perms = cJSON_GetObjectItem(raw, "perms");
+
+	r->name = cJSON_IsString(name) ? dup0(name->valuestring) : NULL;
+	r->idx = cJSON_IsNumber(idx) ? idx->valueint : 0;
+	r->perms = (YampPerms)strtoull(perms->valuestring, NULL, 10);
+	return r;
+}
+
+// Returns the count, *out is NULL when there are none
+// Invalid entries are skipped, so the array stays compact.
+int ParseRoleArray(const cJSON* arr, YampRole*** out) {
+	*out = NULL;
+	if (!cJSON_IsArray(arr))
+		return 0;
+	int n = cJSON_GetArraySize(arr);
+	if (n <= 0)
+		return 0;
+	YampRole** v = calloc(n, sizeof *v);
+	if (!v)
+		return 0;
+	int k = 0;
+	const cJSON* it;
+	cJSON_ArrayForEach(it, arr) {
+		YampRole* r = ParseRoleJSON(it);
+		if (r)
+			v[k++] = r;
+	}
+	if (!k) {
+		free(v);
+		return 0;
+	}
+	*out = v;
+	return k;
+}
+
+int ParseChannelArray(const cJSON* arr, YampChannel*** out) {
+	*out = NULL;
+	if (!cJSON_IsArray(arr))
+		return 0;
+	int n = cJSON_GetArraySize(arr);
+	if (n <= 0)
+		return 0;
+	YampChannel** v = calloc(n, sizeof *v);
+	if (!v)
+		return 0;
+	int k = 0;
+	const cJSON* it;
+	cJSON_ArrayForEach(it, arr) {
+		YampChannel* c = RecursiveParseChannel(it);
+		if (c)
+			v[k++] = c;
+	}
+	if (!k) {
+		free(v);
+		return 0;
+	}
+	*out = v;
+	return k;
 }
 void FreeMessageFields(YampMessage* msg) {
 	if (!msg)
@@ -996,7 +1135,7 @@ void* YAMPRecvLoop(void* fd) {
 			cJSON* srvr = cJSON_Parse(payload);
 			cJSON* type = cJSON_GetObjectItem(srvr, "type");
 			int reqid =
-				cJSON_GetNumberValue(cJSON_GetObjectItem(srvr, "reqid"));
+				cJSON_GetNumberValue(cJSON_GetObjectItem(srvr, "request_id"));
 			int success = cJSON_IsTrue(cJSON_GetObjectItem(srvr, "success"));
 			cJSON* errorobj = cJSON_GetObjectItem(srvr, "error");
 			int error = 0;
@@ -1022,7 +1161,7 @@ void* YAMPRecvLoop(void* fd) {
 
 				const char* eventname = event->valuestring;
 
-				if (strcmp(eventname, "recvim") == 0) {
+				if (strcmp(eventname, "MessageCreated") == 0) {
 					cJSON* cnonce = cJSON_GetObjectItem(eventdata, "nonce");
 					int nonce = cJSON_IsNumber(cnonce)
 									? cJSON_GetNumberValue(cnonce)
@@ -1039,7 +1178,7 @@ void* YAMPRecvLoop(void* fd) {
 
 					FreeMessageObject(msg);
 
-				} else if (strcmp(eventname, "StatusUpdate") == 0) {
+				} else if (strcmp(eventname, "StatusUpdated") == 0) {
 					char* user = JsonStrOrNull(eventdata, "user");
 					YampStatus* status = ParseStatusJSON(
 						cJSON_GetObjectItem(eventdata, "status"));
@@ -1052,7 +1191,7 @@ void* YAMPRecvLoop(void* fd) {
 
 					FreeStatusObject(status);
 
-				} else if (strcmp(eventname, "IncomingFriendReq") == 0) {
+				} else if (strcmp(eventname, "FriendRequestReceived") == 0) {
 					cJSON* from = cJSON_GetObjectItem(eventdata, "user");
 					if (from) {
 						YampUser* user = ParseUserJSON(from);
@@ -1066,7 +1205,7 @@ void* YAMPRecvLoop(void* fd) {
 						}
 					}
 
-				} else if (strcmp(eventname, "NewSpace") == 0) {
+				} else if (strcmp(eventname, "SpaceCreated") == 0) {
 					YampSpace* space = ParseSpaceObject(eventdata);
 
 					for (YampEventListener* l = EventListeners; l;
@@ -1076,7 +1215,7 @@ void* YAMPRecvLoop(void* fd) {
 					}
 
 					FreeSpaceObject(space);
-				} else if (strcmp(eventname, "NewFriend") == 0) {
+				} else if (strcmp(eventname, "FriendCreated") == 0) {
 					YampUser* user = ParseUserJSON(eventdata);
 
 					for (YampEventListener* l = EventListeners; l;
@@ -1087,7 +1226,7 @@ void* YAMPRecvLoop(void* fd) {
 
 					FreeUserObject(user);
 
-				} else if (strcmp(eventname, "NewChannel") == 0) {
+				} else if (strcmp(eventname, "ChannelCreated") == 0) {
 					YampChannel* conversation = RecursiveParseChannel(
 						cJSON_GetObjectItem(eventdata, "channel"));
 
@@ -1118,7 +1257,7 @@ void* YAMPRecvLoop(void* fd) {
 						if (l->onChannelDeleted)
 							l->onChannelDeleted(id);
 					}
-				} else if (strcmp(eventname, "Typing") == 0) {
+				} else if (strcmp(eventname, "TypingStarted") == 0) {
 					YampUser* user =
 						ParseUserJSON(cJSON_GetObjectItem(eventdata, "user"));
 
@@ -1141,7 +1280,7 @@ void* YAMPRecvLoop(void* fd) {
 							l->onMessageDeleted(message_id);
 					}
 
-				} else if (strcmp(eventname, "JoinChannel") == 0) {
+				} else if (strcmp(eventname, "ChannelJoined") == 0) {
 					char* channel_id = JsonStrOrNull(eventdata, "channel_id");
 
 					YampUser* user =
@@ -1155,7 +1294,7 @@ void* YAMPRecvLoop(void* fd) {
 
 					FreeUserObject(user);
 
-				} else if (strcmp(eventname, "LeftChannel") == 0) {
+				} else if (strcmp(eventname, "ChannelLeft") == 0) {
 					char* channel_id = JsonStrOrNull(eventdata, "channel_id");
 
 					YampUser* user =
@@ -1168,7 +1307,7 @@ void* YAMPRecvLoop(void* fd) {
 					}
 
 					FreeUserObject(user);
-				} else if (strcmp(eventname, "ProfileUpdate") == 0) {
+				} else if (strcmp(eventname, "ProfileUpdated") == 0) {
 					YampUser* user = ParseUserJSON(eventdata);
 
 					for (YampEventListener* l = EventListeners; l;
@@ -1178,7 +1317,7 @@ void* YAMPRecvLoop(void* fd) {
 					}
 
 					FreeUserObject(user);
-				} else if (strcmp(eventname, "SpaceUpdate") == 0) {
+				} else if (strcmp(eventname, "SpaceUpdated") == 0) {
 					YampSpace* space = ParseSpaceObject(eventdata);
 
 					for (YampEventListener* l = EventListeners; l;
@@ -1398,7 +1537,7 @@ int YAMPSendRequest(SSL* fd, const char* endpoint, cJSON* data, void* callback,
 	YAMPPushCallback(reqid, (char*)endpoint, callback, userdata);
 
 	cJSON* root = cJSON_CreateObject();
-	cJSON_AddNumberToObject(root, "reqid", reqid);
+	cJSON_AddNumberToObject(root, "request_id", reqid);
 	cJSON_AddStringToObject(root, "type", "request");
 	cJSON_AddStringToObject(root, "endpoint", endpoint);
 	cJSON_AddItemToObject(root, "payload", data);
@@ -1674,6 +1813,44 @@ int YAMPGCEdit(SSL* fd, char* gc_id, char* name, char* icon, void* callback,
 	AddOptionalString(data, "name", name);
 	AddOptionalString(data, "icon", icon);
 	YAMPSendRequest(fd, "GC_Edit", data, callback, userdata);
+	return 1;
+}
+int YAMPCreateRole(SSL* fd, char* space, char* name, int idx, YampPerms perms, void* callback,
+			   void* userdata) {
+	cJSON* data = cJSON_CreateObject();
+	cJSON_AddStringToObject(data, "name", name);
+	cJSON_AddStringToObject(data, "space", space);
+	char permstr[80];
+	sprintf(permstr,"%llu",perms);
+	cJSON_AddStringToObject(data, "perms", permstr);
+	if(idx != -1)
+		cJSON_AddNumberToObject(data, "index", idx);
+	YAMPSendRequest(fd, "CreateRole", data, callback, userdata);
+	return 1;
+}
+int YAMPDeleteRole(SSL* fd, char* space, char* role, void* callback,
+			   void* userdata) {
+	cJSON* data = cJSON_CreateObject();
+	cJSON_AddStringToObject(data, "space", space);
+	cJSON_AddStringToObject(data, "role", role);
+	YAMPSendRequest(fd, "DeleteRole", data, callback, userdata);
+	return 1;
+}
+int YAMPUpdateRole(SSL* fd, char* space, char* role, char* name, int idx,
+				   const YampPerms* perms, void* callback, void* userdata) {
+	cJSON* data = cJSON_CreateObject();
+	cJSON_AddStringToObject(data, "space", space);
+	cJSON_AddStringToObject(data, "role", role);
+	if (name && name != YAMP_UNCHANGED) // role names can't be cleared
+		cJSON_AddStringToObject(data, "name", name);
+	if (idx >= 0)
+		cJSON_AddNumberToObject(data, "index", idx);
+	if (perms) {
+		char permstr[24];
+		snprintf(permstr, sizeof permstr, "%" PRIu64, (uint64_t)*perms);
+		cJSON_AddStringToObject(data, "perms", permstr);
+	}
+	YAMPSendRequest(fd, "UpdateRole", data, callback, userdata);
 	return 1;
 }
 

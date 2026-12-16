@@ -19,6 +19,7 @@ extern GtkWidget* ListVBOX;
 extern GtkWidget* ListTitle;
 extern GtkWidget* suvbox;
 extern GtkWidget* chattitle;
+extern GtkWidget* entry;
 extern GtkWidget* typingindicator;
 extern GtkWidget* replyindbox;
 extern GtkWidget* replyindicator;

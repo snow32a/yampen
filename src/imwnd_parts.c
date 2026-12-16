@@ -19,6 +19,7 @@ GtkWidget* ListVBOX;
 GtkWidget* ListTitle;
 GtkWidget* suvbox;
 GtkWidget* chattitle;
+GtkWidget* entry;
 GtkWidget* typingindicator;
 GtkWidget* replyindbox;
 GtkWidget* replyindicator;

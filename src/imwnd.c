@@ -1334,6 +1334,7 @@ typedef struct {
 	int hasmore;
 } HistoryLoadPayload;
 gboolean HistoryLoadedMainThread(HistoryLoadPayload* payload) {
+	gtk_widget_grab_focus(entry);
 	g_list_store_remove_all(chat_store);
 	if (!payload->hasmore) {
 		PushChannelBanner(chatarea, currentChannel);
@@ -1943,7 +1944,7 @@ void StartMainIMWindow(const YampLoginData* dat) {
 	gtk_widget_set_sensitive(plus_btn, YAMPQueryYAMPHTTP());
 	g_signal_connect(plus_btn, "clicked", G_CALLBACK(OnUploadBtnClicked), NULL);
 
-	GtkWidget* entry = gtk_text_view_new();
+	entry = gtk_text_view_new();
 	gtk_widget_add_css_class(entry, "plain");
 	gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(entry), GTK_WRAP_WORD_CHAR);
 	gtk_text_view_set_left_margin(GTK_TEXT_VIEW(entry), 8);
