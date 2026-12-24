@@ -339,6 +339,7 @@ int YAMPTyping(SSL* fd, char* channel, void* callback);
 int YAMPInsertSpace(SSL* fd, char* name, char* display_name, int type,
 					char* description, char* banner, char* pfp, void* callback);
 int YAMPListSpaceChannels(SSL* fd, char* space, void* callback);
+int YAMPListSpaceMembers(SSL* fd, char* space, void* callback);
 int YAMPCreateChannel(SSL* fd, char* space, char* name, int pos, int type,
 					  char* parent, void* callback);
 int YAMPDeleteChannel(SSL* fd, char* channel, void* callback);

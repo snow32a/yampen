@@ -1627,6 +1627,12 @@ int YAMPListSpaceChannels(SSL* fd, char* space, void* callback) {
 	YAMPSendRequest(fd, "GetChannels", data, callback, NULL);
 	return 1;
 }
+int YAMPListSpaceMembers(SSL* fd, char* space, void* callback) {
+	cJSON* data = cJSON_CreateObject();
+	cJSON_AddStringToObject(data, "space", space);
+	YAMPSendRequest(fd, "ListSpaceMembers", data, callback, NULL);
+	return 1;
+}
 
 int YAMPGetMessageHistory(SSL* fd, char* channel, int limit, char* before,
 						  void* callback) {
