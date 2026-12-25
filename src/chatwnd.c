@@ -957,6 +957,21 @@ void ChatView_SizeTextView(GtkWidget* tv, int maxw) {
 	}
 	gtk_widget_set_size_request(tv, w, -1);
 }
+typedef struct {
+	GtkWidget* view;
+} ResizeData;
+
+gboolean ChatView_DeferredResize(gpointer data) {
+	GtkWidget* view = data;
+
+	int maxw = MAX(200, gtk_widget_get_width(chatarea) - 82);
+
+	if (gtk_widget_get_width(chatarea) > 0)
+		ChatView_SizeTextView(view, maxw);
+
+	return G_SOURCE_REMOVE;
+}
+
 void ChatView_Bind(GtkSignalListItemFactory* f, GtkListItem* li, gpointer d) {
 	GtkWidget* root = gtk_list_item_get_child(li);
 
@@ -1058,9 +1073,7 @@ void ChatView_Bind(GtkSignalListItemFactory* f, GtkListItem* li, gpointer d) {
 	}
 	gtk_text_buffer_set_text(rw->ctx.buf, "", 0);
 	BuildMarkdownMessageWidget(&rw->ctx, msg->content ? msg->content : "");
-	int maxw =
-		MAX(200, gtk_widget_get_width(chatarea) - 42 - 40); // avatar + margins
-	ChatView_SizeTextView(rw->content, maxw);
+	g_idle_add(ChatView_DeferredResize, rw->content);
 	gtk_widget_set_opacity(rw->content, pending ? 0.5 : 1.0);
 	if (msg->content && strlen(msg->content)) {
 		gtk_widget_set_visible(rw->body, 1);
